@@ -19,6 +19,17 @@ enum LineEditing {
         return parsed.rendered
     }
 
+    /// Marks an open task as migrated `>` once it has been copied forward; undoes it on a `>` line.
+    static func toggleMigrated(_ line: String) -> String {
+        guard var parsed = BulletLine.parse(line) else { return line }
+        switch parsed.bullet {
+        case .task where !parsed.isCancelled: parsed.bullet = .migrated
+        case .migrated: parsed.bullet = .task
+        default: return line
+        }
+        return parsed.rendered
+    }
+
     /// Sets the line's bullet; applying the bullet it already has removes it.
     static func setBullet(_ line: String, to bullet: Bullet) -> String {
         if var parsed = BulletLine.parse(line) {

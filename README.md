@@ -33,7 +33,7 @@ Acme Corp/
 |---|---|---|---|
 | Task | `• Call the accountant` | ⌘1 | `. ` |
 | Done | `× Call the accountant` | ⌘D or click the bullet | `x ` |
-| Migrated | `> Call the accountant` | type it | |
+| Migrated | `> Call the accountant` | ⌘> (⇧⌘.) | |
 | Scheduled | `< Renew domain → 2027-01-15` | ⌘⇧S | |
 | Cancelled | `• ~~Old idea~~` | ⌘⇧X | |
 | Event | `○ 14:00 Dentist` | ⌘2 | `o ` |
