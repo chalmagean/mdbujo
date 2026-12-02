@@ -80,8 +80,8 @@ extension BujoTextView {
 
         // Columns start where text starts; rows sit on the text baselines
         let originX = textContainerOrigin.x + textContainer.lineFragmentPadding
-        // Same rule as the layout delegate: baselines sit a body-descender above each row's bottom
-        let originY = textContainerOrigin.y + grid + Styler.bodyFont.descender.rounded(.down)
+        // Rows are the line boundaries; text is centred between them (see the layout delegate)
+        let originY = textContainerOrigin.y
 
         let firstColumn = Int(((rect.minX - originX) / grid).rounded(.down))
         let lastColumn = Int(((rect.maxX - originX) / grid).rounded(.up))
@@ -93,8 +93,9 @@ extension BujoTextView {
         case .plain:
             return
         case .dots:
-            NSColor.tertiaryLabelColor.withAlphaComponent(0.45).setFill()
-            let radius: CGFloat = 1.1
+            // Very faint: the grid is a guide, not content
+            NSColor.labelColor.withAlphaComponent(0.13).setFill()
+            let radius: CGFloat = 0.9
             for row in firstRow...lastRow {
                 for column in firstColumn...lastColumn {
                     let x = originX + CGFloat(column) * grid
@@ -103,7 +104,7 @@ extension BujoTextView {
                 }
             }
         case .squares, .lines:
-            NSColor.separatorColor.withAlphaComponent(0.6).setFill()
+            NSColor.labelColor.withAlphaComponent(0.06).setFill()
             for row in firstRow...lastRow {
                 let y = originY + CGFloat(row) * grid
                 NSRect(x: rect.minX, y: y, width: rect.width, height: hairline).fill()

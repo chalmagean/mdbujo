@@ -92,11 +92,10 @@ enum Styler {
         let sizes: [CGFloat] = [26, 20, 17, 15, 15, 15]
         let font = NSFont.systemFont(ofSize: sizes[level - 1], weight: level == 1 ? .bold : .semibold)
 
-        // On a grid, a heading takes as many whole rows as it needs (titles get one extra)
+        // On a grid, a heading takes as many whole rows as it needs
         var rows = 1
         if let grid = Paper.grid {
-            let natural = NSLayoutManager().defaultLineHeight(for: font)
-            rows = Int((natural / grid).rounded(.up)) + (level == 1 ? 1 : 0)
+            rows = Int((NSLayoutManager().defaultLineHeight(for: font) / grid).rounded(.up))
         }
         storage.addAttributes([
             .font: font,
