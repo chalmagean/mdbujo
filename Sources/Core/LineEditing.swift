@@ -83,18 +83,33 @@ enum LineEditing {
         return "\(indent)\(signifierPrefix)\(bullet.symbol) "
     }
 
-    /// Turns GitHub-style checkbox lines (`- [ ] task`, `* [x] done`, `- [-] dropped`) into
-    /// BuJo bullets, keeping indentation. Every other line is left as it is.
+    /// Turns pasted Markdown into BuJo bullets, keeping indentation: checkbox lines
+    /// (`- [ ] task`, `* [x] done`, `- [-] dropped`) become tasks, plain list items
+    /// (`- item`, `* item`, `+ item`) become notes. Every other line is left as it is.
     static func convertingMarkdownTasks(_ text: String) -> String {
-        text.components(separatedBy: "\n").map(convertingMarkdownTask).joined(separator: "\n")
+        text.components(separatedBy: "\n").map(convertingMarkdownLine).joined(separator: "\n")
     }
 
-    private static func convertingMarkdownTask(_ line: String) -> String {
+    private static func convertingMarkdownLine(_ line: String) -> String {
+        if let task = convertingCheckbox(line) { return task }
+
+        // Already a BuJo line ("* • priority", "> migrated"…); "- item" comes back as "– item"
+        if let bullet = BulletLine.parse(line) { return bullet.rendered }
+
+        // Any other list item ("* item", "+ item") is a note
+        if let match = line.range(of: #"^[ \t]*[*+] "#, options: .regularExpression) {
+            let indent = String(line[match].dropLast(2))
+            return BulletLine(indent: indent, signifier: nil, bullet: .note, text: String(line[match.upperBound...])).rendered
+        }
+        return line
+    }
+
+    private static func convertingCheckbox(_ line: String) -> String? {
         // Groups: 1 indent, 2 checkbox state, 3 the task text (optional)
         let pattern = #"^([ \t]*)[-*+] \[([ xX-])\](?: (.*))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else {
-            return line
+            return nil
         }
         func group(_ index: Int) -> String {
             Range(match.range(at: index), in: line).map { String(line[$0]) } ?? ""
