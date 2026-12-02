@@ -83,6 +83,32 @@ enum LineEditing {
         return "\(indent)\(signifierPrefix)\(bullet.symbol) "
     }
 
+    /// Turns GitHub-style checkbox lines (`- [ ] task`, `* [x] done`, `- [-] dropped`) into
+    /// BuJo bullets, keeping indentation. Every other line is left as it is.
+    static func convertingMarkdownTasks(_ text: String) -> String {
+        text.components(separatedBy: "\n").map(convertingMarkdownTask).joined(separator: "\n")
+    }
+
+    private static func convertingMarkdownTask(_ line: String) -> String {
+        // Groups: 1 indent, 2 checkbox state, 3 the task text (optional)
+        let pattern = #"^([ \t]*)[-*+] \[([ xX-])\](?: (.*))?$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else {
+            return line
+        }
+        func group(_ index: Int) -> String {
+            Range(match.range(at: index), in: line).map { String(line[$0]) } ?? ""
+        }
+
+        let indent = group(1)
+        let text = group(3)
+        switch group(2) {
+        case "x", "X": return BulletLine(indent: indent, signifier: nil, bullet: .done, text: text).rendered
+        case "-": return BulletLine(indent: indent, signifier: nil, bullet: .task, text: "~~\(text)~~").rendered
+        default: return BulletLine(indent: indent, signifier: nil, bullet: .task, text: text).rendered
+        }
+    }
+
     static func indent(_ line: String) -> String { "  " + line }
 
     static func outdent(_ line: String) -> String {
