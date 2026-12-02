@@ -54,6 +54,26 @@ let lineEditingTests: [TestCase] = [
         expectEqual(LineEditing.substitution(forTypedLine: "* ."), "* • ")
         expect(LineEditing.substitution(forTypedLine: "hello") == nil)
     },
+    TestCase(name: "converts pasted Markdown checkboxes to BuJo bullets") {
+        let pasted = """
+        - [ ] foo bar baz.
+        * [x] shipped
+          + [X] nested done
+        - [-] dropped
+        - [ ]
+        - plain list item
+        Some prose with [ ] brackets
+        """
+        expectEqual(LineEditing.convertingMarkdownTasks(pasted), [
+            "• foo bar baz.",
+            "× shipped",
+            "  × nested done",
+            "• ~~dropped~~",
+            "• ",
+            "- plain list item",
+            "Some prose with [ ] brackets",
+        ].joined(separator: "\n"))
+    },
     TestCase(name: "indent and outdent by two spaces") {
         expectEqual(LineEditing.indent("• Call"), "  • Call")
         expectEqual(LineEditing.outdent("    • Call"), "  • Call")

@@ -88,7 +88,9 @@ struct EditorView: NSViewRepresentable {
             textView.window?.makeFirstResponder(textView)
         }
 
-        func textStorage(_ textStorage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions,
+        /// Restyle after the edit is processed: styling the whole line *during* processing widens
+        /// the edited range, and AppKit then moves the caret to the end of that range.
+        func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                          range editedRange: NSRange, changeInLength delta: Int) {
             guard editedMask.contains(.editedCharacters) else { return }
             Styler.style(textStorage, in: editedRange)
@@ -213,6 +215,16 @@ final class BujoTextView: NSTextView {
             }
         }
         super.insertText(insertString, replacementRange: replacementRange)
+    }
+
+    /// Pasted Markdown checkboxes (`- [ ] task`, `- [x] done`) arrive as BuJo bullets.
+    override func paste(_ sender: Any?) {
+        guard let pasted = NSPasteboard.general.string(forType: .string) else { return super.paste(sender) }
+        insertText(LineEditing.convertingMarkdownTasks(pasted), replacementRange: selectedRange())
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        paste(sender)
     }
 
     override func insertTab(_ sender: Any?) {
