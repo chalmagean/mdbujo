@@ -273,7 +273,7 @@ struct WelcomeView: View {
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
 
-            Text("Pick a client or project folder. Its journal is kept in a “Journal” folder inside it.")
+            Text("Pick the folder to keep the journal in.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

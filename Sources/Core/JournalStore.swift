@@ -51,16 +51,6 @@ final class JournalStore {
         self.root = root
     }
 
-    /// A chosen folder is used as the journal if it already is one (or is named "Journal");
-    /// otherwise — e.g. a client's folder — the journal lives in a `Journal` subfolder.
-    static func journalRoot(forChosenFolder folder: URL) -> URL {
-        let fm = FileManager.default
-        let looksLikeJournal = folder.lastPathComponent == "Journal"
-            || fm.fileExists(atPath: folder.appendingPathComponent("daily").path)
-            || fm.fileExists(atPath: folder.appendingPathComponent("future.md").path)
-        return looksLikeJournal ? folder : folder.appendingPathComponent("Journal")
-    }
-
     // MARK: - Locations
 
     var dailyFolder: URL { root.appendingPathComponent("daily") }
