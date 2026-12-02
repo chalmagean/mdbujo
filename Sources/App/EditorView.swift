@@ -1,0 +1,314 @@
+import AppKit
+import SwiftUI
+
+/// The page editor: an NSTextView with live BuJo styling and list behaviour.
+struct EditorView: NSViewRepresentable {
+    @ObservedObject var model: JournalModel
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        // TextKit 1 stack, built by hand so we can use our NSTextView subclass
+        let storage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(containerSize: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+
+        let textView = BujoTextView(frame: .zero, textContainer: container)
+        textView.autoresizingMask = [.width]
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isContinuousSpellCheckingEnabled = true
+        textView.drawsBackground = true
+        textView.backgroundColor = .textBackgroundColor
+        textView.typingAttributes = Styler.baseAttributes
+        textView.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
+        textView.delegate = context.coordinator
+        storage.delegate = context.coordinator
+        textView.model = model
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+
+        context.coordinator.textView = textView
+        context.coordinator.load()
+        DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.model = model
+        if context.coordinator.loadedToken != model.loadToken {
+            context.coordinator.load()
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+        var model: JournalModel
+        weak var textView: BujoTextView?
+        var loadedToken: UUID?
+        private var isLoading = false
+
+        init(model: JournalModel) { self.model = model }
+
+        /// Replaces the editor's contents with the model's current page.
+        @MainActor
+        func load() {
+            guard let textView, let storage = textView.textStorage else { return }
+            loadedToken = model.loadToken
+            isLoading = true
+            storage.setAttributedString(NSAttributedString(string: model.text, attributes: Styler.baseAttributes))
+            Styler.styleAll(storage)
+            isLoading = false
+            textView.undoManager?.removeAllActions()
+
+            if let line = model.consumeLineToReveal() {
+                textView.selectLine(line)
+            } else {
+                // Start typing at the end of the page
+                let end = (storage.string as NSString).length
+                textView.setSelectedRange(NSRange(location: end, length: 0))
+                textView.scrollRangeToVisible(NSRange(location: end, length: 0))
+            }
+            textView.window?.makeFirstResponder(textView)
+        }
+
+        func textStorage(_ textStorage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions,
+                         range editedRange: NSRange, changeInLength delta: Int) {
+            guard editedMask.contains(.editedCharacters) else { return }
+            Styler.style(textStorage, in: editedRange)
+        }
+
+        @MainActor
+        func textDidChange(_ notification: Notification) {
+            guard !isLoading, let textView else { return }
+            model.textDidChange(textView.string)
+        }
+    }
+}
+
+/// NSTextView with BuJo editing behaviour: list continuation, symbol shortcuts,
+/// indenting with Tab, clickable bullets, and the Entry menu commands.
+final class BujoTextView: NSTextView {
+    weak var model: JournalModel?
+
+    /// The journal being typed in becomes the target for quick capture.
+    override func becomeFirstResponder() -> Bool {
+        if let root = model?.store.root { RecentJournals.add(root) }
+        return super.becomeFirstResponder()
+    }
+
+    /// Keeps a comfortable reading width on wide windows.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        let horizontal = max(36, (newSize.width - 760) / 2)
+        if textContainerInset.width != horizontal {
+            textContainerInset = NSSize(width: horizontal, height: 28)
+        }
+    }
+
+    // MARK: - Line helpers
+
+    private var nsString: NSString { string as NSString }
+
+    /// The range of the line containing `location`, without its newline.
+    private func lineRange(at location: Int) -> NSRange {
+        let range = nsString.lineRange(for: NSRange(location: location, length: 0))
+        let hasNewline = range.length > 0 && nsString.substring(with: range).hasSuffix("\n")
+        return NSRange(location: range.location, length: range.length - (hasNewline ? 1 : 0))
+    }
+
+    private func replace(_ range: NSRange, with text: String) -> Bool {
+        guard shouldChangeText(in: range, replacementString: text) else { return false }
+        textStorage?.replaceCharacters(in: range, with: text)
+        didChangeText()
+        return true
+    }
+
+    /// Applies a line transformation to every selected line, keeping the caret in place.
+    func transformSelectedLines(_ transform: (String) -> String) {
+        let selection = selectedRange()
+        var block = nsString.lineRange(for: selection)
+        if nsString.substring(with: block).hasSuffix("\n") { block.length -= 1 }
+        let original = nsString.substring(with: block)
+        let updated = original.components(separatedBy: "\n").map(transform).joined(separator: "\n")
+        guard updated != original else { return }
+
+        let distanceFromEnd = NSMaxRange(block) - NSMaxRange(selection)
+        guard replace(block, with: updated) else { return }
+
+        let newLength = (updated as NSString).length
+        if selection.length == 0 {
+            let caret = max(block.location, block.location + newLength - distanceFromEnd)
+            setSelectedRange(NSRange(location: caret, length: 0))
+        } else {
+            setSelectedRange(NSRange(location: block.location, length: newLength))
+        }
+    }
+
+    func selectLine(_ index: Int) {
+        var location = 0
+        for _ in 0..<index {
+            let range = nsString.lineRange(for: NSRange(location: location, length: 0))
+            guard NSMaxRange(range) < nsString.length else { break }
+            location = NSMaxRange(range)
+        }
+        let line = lineRange(at: location)
+        setSelectedRange(line)
+        scrollRangeToVisible(line)
+        showFindIndicator(for: line)
+    }
+
+    // MARK: - Typing behaviour
+
+    override func insertNewline(_ sender: Any?) {
+        guard !hasMarkedText(), selectedRange().length == 0 else { return super.insertNewline(sender) }
+        let caret = selectedRange().location
+        let line = lineRange(at: caret)
+        let lineText = nsString.substring(with: line)
+
+        // With the caret inside the indent/bullet prefix, just open a line above
+        if let bullet = BulletLine.parse(lineText), !bullet.text.isEmpty {
+            let textStart = (bullet.rendered as NSString).length - (bullet.text as NSString).length
+            if caret - line.location < textStart { return super.insertNewline(sender) }
+        }
+
+        switch LineEditing.continuation(after: lineText) {
+        case .endList:
+            // An empty bullet: Return removes it instead of starting another
+            _ = replace(line, with: String(lineText.prefix { $0 == " " || $0 == "\t" }))
+        case .prefix(let prefix):
+            super.insertNewline(sender)
+            if !prefix.isEmpty { insertText(prefix, replacementRange: selectedRange()) }
+        }
+    }
+
+    override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        // Typing a space after ".", "-", "o" or "x" at the start of a line makes it a bullet
+        if let typed = insertString as? String, typed == " ", !hasMarkedText(), selectedRange().length == 0 {
+            let caret = selectedRange().location
+            let line = lineRange(at: caret)
+            let beforeCaret = nsString.substring(with: NSRange(location: line.location, length: caret - line.location))
+            if let replacement = LineEditing.substitution(forTypedLine: beforeCaret) {
+                let range = NSRange(location: line.location, length: caret - line.location)
+                if replace(range, with: replacement) {
+                    setSelectedRange(NSRange(location: line.location + (replacement as NSString).length, length: 0))
+                }
+                return
+            }
+        }
+        super.insertText(insertString, replacementRange: replacementRange)
+    }
+
+    override func insertTab(_ sender: Any?) {
+        let selection = selectedRange()
+        let line = nsString.substring(with: lineRange(at: selection.location))
+        if selection.length > 0 || BulletLine.parse(line) != nil {
+            transformSelectedLines(LineEditing.indent)
+        } else {
+            insertText("  ", replacementRange: selection)
+        }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        transformSelectedLines(LineEditing.outdent)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        // Backspace right after an empty bullet ("  • ") removes the whole bullet
+        let selection = selectedRange()
+        if selection.length == 0, !hasMarkedText() {
+            let line = lineRange(at: selection.location)
+            let lineText = nsString.substring(with: line)
+            if NSMaxRange(line) == selection.location, let bullet = BulletLine.parse(lineText),
+               bullet.text.isEmpty, lineText.hasSuffix(" ") {
+                if replace(line, with: bullet.indent) {
+                    setSelectedRange(NSRange(location: line.location + (bullet.indent as NSString).length, length: 0))
+                }
+                return
+            }
+        }
+        super.deleteBackward(sender)
+    }
+
+    /// Clicking a task's bullet toggles it done.
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 1, let index = bulletIndex(at: point) {
+            let caret = selectedRange()
+            setSelectedRange(NSRange(location: index, length: 0))
+            transformSelectedLines(LineEditing.toggleDone)
+            setSelectedRange(caret)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    private func bulletIndex(at point: NSPoint) -> Int? {
+        guard let layoutManager, let textContainer else { return nil }
+        let containerPoint = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        var fraction: CGFloat = 0
+        let glyph = layoutManager.glyphIndex(for: containerPoint, in: textContainer, fractionOfDistanceThroughGlyph: &fraction)
+        let rect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer)
+        guard rect.insetBy(dx: -3, dy: -2).contains(containerPoint) else { return nil }
+
+        let index = layoutManager.characterIndexForGlyph(at: glyph)
+        guard index < nsString.length else { return nil }
+        let line = lineRange(at: index)
+        guard let bullet = BulletLine.parse(nsString.substring(with: line)),
+              bullet.bullet == .task || bullet.bullet == .done else { return nil }
+        let symbolOffset = (bullet.indent as NSString).length + (bullet.signifier == nil ? 0 : 2)
+        return index == line.location + symbolOffset ? index : nil
+    }
+
+    // MARK: - Entry menu actions (sent down the responder chain)
+
+    @objc func bujoToggleDone(_ sender: Any?) { transformSelectedLines(LineEditing.toggleDone) }
+    @objc func bujoMakeTask(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .task) } }
+    @objc func bujoMakeEvent(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .event) } }
+    @objc func bujoMakeNote(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .note) } }
+    @objc func bujoToggleCancelled(_ sender: Any?) { transformSelectedLines(LineEditing.toggleCancelled) }
+    @objc func bujoTogglePriority(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .priority) } }
+    @objc func bujoToggleInspiration(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .inspiration) } }
+    @objc func bujoIndent(_ sender: Any?) { transformSelectedLines(LineEditing.indent) }
+    @objc func bujoOutdent(_ sender: Any?) { transformSelectedLines(LineEditing.outdent) }
+
+    /// Schedules the open tasks on the selected lines to a future day or month.
+    @objc func bujoSchedule(_ sender: Any?) {
+        var block = nsString.lineRange(for: selectedRange())
+        if nsString.substring(with: block).hasSuffix("\n") { block.length -= 1 }
+        let tasks = nsString.substring(with: block).components(separatedBy: "\n")
+            .compactMap(BulletLine.parse)
+            .filter(\.isOpenTask)
+            .map { line -> String in
+                var copy = line
+                copy.indent = ""
+                return copy.rendered
+            }
+        guard !tasks.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let anchor = selectedRange()
+        model?.requestSchedule(lines: tasks) { [weak self] target in
+            guard let self else { return }
+            self.setSelectedRange(anchor)
+            self.transformSelectedLines { LineEditing.markScheduled($0, target: target.label) }
+        }
+    }
+}

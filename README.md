@@ -1,0 +1,60 @@
+# MDBujo
+
+A native macOS bullet journal that stores everything as plain Markdown files.
+
+## Build & run
+
+```sh
+scripts/test.sh        # core logic tests
+scripts/build-app.sh   # builds build/MDBujo.app
+open build/MDBujo.app
+```
+
+Only the Xcode Command Line Tools are needed (no Xcode, no SwiftPM). To install, drag
+`build/MDBujo.app` into `/Applications`.
+
+## Journals
+
+**File ▸ Open Journal Folder…** (⌘O): pick a client or project folder. Its journal lives in
+a `Journal/` folder inside it. Each journal opens in its own window. The last one reopens at launch.
+
+```
+Acme Corp/
+  Journal/
+    daily/2026-12-02.md     daily log, one file per day
+    monthly/2026-12.md      monthly log: calendar + tasks
+    future.md               future log: one "## Month Year" section per month
+    collections/Ideas.md    collections: any topic page
+```
+
+## Symbols
+
+| Type | Write | Shortcut | Type `x ` to get |
+|---|---|---|---|
+| Task | `• Call the accountant` | ⌘1 | `. ` |
+| Done | `× Call the accountant` | ⌘D or click the bullet | `x ` |
+| Migrated | `> Call the accountant` | automatic | |
+| Scheduled | `< Renew domain → 2027-01-15` | ⌘⇧S | |
+| Cancelled | `• ~~Old idea~~` | ⌘⇧X | |
+| Event | `○ 14:00 Dentist` | ⌘2 | `o ` |
+| Note | `– Meeting moved to Friday` | ⌘3 | `- ` |
+| Priority | `* • Important task` | ⌥⌘1 | |
+| Inspiration | `! – Big idea` | ⌥⌘2 | |
+
+Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
+Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
+
+## Migration (automatic)
+
+- **Every day:** open tasks from earlier days move to the top of today's page, and the originals become `>`.
+  A task's notes and open subtasks go with it.
+- **Every month:** the new monthly log takes the open tasks from earlier monthly logs, plus
+  that month's section of the future log.
+- **Schedule** (⌘⇧S): sends a task to a future day, or to a month (the future log, or this month's log).
+
+## Navigation
+
+⌘T today · ⌥⌘← / ⌥⌘→ previous / next day · ⇧⌘M monthly log · ⇧⌘L future log ·
+⇧⌘N new collection · sidebar search across the whole journal · calendar to jump to any day.
+
+**Quick capture:** ⌃⌥B from any app adds an entry to today's page of the journal you used last.

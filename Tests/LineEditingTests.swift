@@ -1,0 +1,55 @@
+import Foundation
+
+let lineEditingTests: [TestCase] = [
+    TestCase(name: "toggleDone flips task and done, leaves others alone") {
+        expectEqual(LineEditing.toggleDone("  • Call"), "  × Call")
+        expectEqual(LineEditing.toggleDone("× Call"), "• Call")
+        expectEqual(LineEditing.toggleDone("* • Call"), "* × Call")
+        expectEqual(LineEditing.toggleDone("○ Event"), "○ Event")
+        expectEqual(LineEditing.toggleDone("plain"), "plain")
+    },
+    TestCase(name: "setBullet adds, changes, and toggles off a bullet") {
+        expectEqual(LineEditing.setBullet("  plain text", to: .task), "  • plain text")
+        expectEqual(LineEditing.setBullet("• Call", to: .event), "○ Call")
+        expectEqual(LineEditing.setBullet("○ Call", to: .event), "Call")
+        expectEqual(LineEditing.setBullet("", to: .note), "– ")
+    },
+    TestCase(name: "toggleCancelled wraps and unwraps a task") {
+        expectEqual(LineEditing.toggleCancelled("• Old idea"), "• ~~Old idea~~")
+        expectEqual(LineEditing.toggleCancelled("• ~~Old idea~~"), "• Old idea")
+        expectEqual(LineEditing.toggleCancelled("– note"), "– note")
+    },
+    TestCase(name: "toggleSignifier adds, switches, and removes") {
+        expectEqual(LineEditing.toggleSignifier("• Call", .priority), "* • Call")
+        expectEqual(LineEditing.toggleSignifier("* • Call", .priority), "• Call")
+        expectEqual(LineEditing.toggleSignifier("* • Call", .inspiration), "! • Call")
+        expectEqual(LineEditing.toggleSignifier("plain", .priority), "plain")
+    },
+    TestCase(name: "continuation keeps the bullet type, resets closed tasks") {
+        expectEqual(LineEditing.continuation(after: "  • Call"), .prefix("  • "))
+        expectEqual(LineEditing.continuation(after: "* × Done"), .prefix("• "))
+        expectEqual(LineEditing.continuation(after: "○ Event"), .prefix("○ "))
+        expectEqual(LineEditing.continuation(after: "– note"), .prefix("– "))
+        expectEqual(LineEditing.continuation(after: "  plain"), .prefix("  "))
+        expectEqual(LineEditing.continuation(after: "  • "), .endList)
+    },
+    TestCase(name: "substitution turns typed shortcuts into BuJo symbols") {
+        expectEqual(LineEditing.substitution(forTypedLine: "."), "• ")
+        expectEqual(LineEditing.substitution(forTypedLine: "  -"), "  – ")
+        expectEqual(LineEditing.substitution(forTypedLine: "o"), "○ ")
+        expectEqual(LineEditing.substitution(forTypedLine: "x"), "× ")
+        expectEqual(LineEditing.substitution(forTypedLine: "* ."), "* • ")
+        expect(LineEditing.substitution(forTypedLine: "hello") == nil)
+    },
+    TestCase(name: "indent and outdent by two spaces") {
+        expectEqual(LineEditing.indent("• Call"), "  • Call")
+        expectEqual(LineEditing.outdent("    • Call"), "  • Call")
+        expectEqual(LineEditing.outdent("\t• Call"), "• Call")
+        expectEqual(LineEditing.outdent("• Call"), "• Call")
+    },
+    TestCase(name: "markScheduled turns a task into a scheduled pointer") {
+        expectEqual(LineEditing.markScheduled("  • Renew domain", target: "2027-01-15"),
+                    "  < Renew domain → 2027-01-15")
+        expectEqual(LineEditing.markScheduled("– note", target: "2027-01"), "– note")
+    },
+]
