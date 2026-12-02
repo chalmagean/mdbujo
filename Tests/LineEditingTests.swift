@@ -33,6 +33,19 @@ let lineEditingTests: [TestCase] = [
         expectEqual(LineEditing.continuation(after: "  plain"), .prefix("  "))
         expectEqual(LineEditing.continuation(after: "  • "), .endList)
     },
+    TestCase(name: "continuation after a calendar day indents under the day") {
+        expectEqual(LineEditing.continuation(after: "01 Tue Invoice Acme"), .prefix("  "))
+        expectEqual(LineEditing.continuation(after: "7 Mon"), .prefix("  "))
+        expectEqual(LineEditing.continuation(after: "  ○ Dentist"), .prefix("  ○ "))
+    },
+    TestCase(name: "recognizes monthly calendar lines") {
+        expect(LineEditing.isCalendarLine("01 Tue"))
+        expect(LineEditing.isCalendarLine("12 Sat Party"))
+        expect(LineEditing.isCalendarLine("3 Wed x"))
+        expect(!LineEditing.isCalendarLine("01 Tuesday"))
+        expect(!LineEditing.isCalendarLine("2026 was good"))
+        expect(!LineEditing.isCalendarLine("• 01 Tue"))
+    },
     TestCase(name: "substitution turns typed shortcuts into BuJo symbols") {
         expectEqual(LineEditing.substitution(forTypedLine: "."), "• ")
         expectEqual(LineEditing.substitution(forTypedLine: "  -"), "  – ")

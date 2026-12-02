@@ -49,8 +49,16 @@ enum LineEditing {
         return parsed.rendered
     }
 
+    /// A monthly-log calendar line: "01 Tue …" or "1 Tue …".
+    static func isCalendarLine(_ line: String) -> Bool {
+        line.range(of: #"^\d{1,2} (Mon|Tue|Wed|Thu|Fri|Sat|Sun)(\s|$)"#, options: .regularExpression) != nil
+    }
+
     /// What to insert when Return is pressed at the end of `line`.
     static func continuation(after line: String) -> Continuation {
+        // More entries for the same calendar day go on indented lines beneath it
+        if isCalendarLine(line) { return .prefix("  ") }
+
         guard let parsed = BulletLine.parse(line) else {
             return .prefix(String(line.prefix { $0 == " " || $0 == "\t" }))
         }
