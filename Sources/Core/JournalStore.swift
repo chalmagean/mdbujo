@@ -1,0 +1,296 @@
+import Foundation
+
+/// A page of the journal.
+enum Page: Hashable {
+    case daily(Day)
+    case monthly(YearMonth)
+    case future
+    case collection(String)
+
+    var title: String {
+        switch self {
+        case .daily(let day): return day.title
+        case .monthly(let month): return month.title
+        case .future: return "Future Log"
+        case .collection(let name): return name
+        }
+    }
+}
+
+/// Where a scheduled task should go.
+enum ScheduleTarget: Equatable {
+    case day(Day)
+    case month(YearMonth)
+
+    var label: String {
+        switch self {
+        case .day(let day): return day.id
+        case .month(let month): return month.title
+        }
+    }
+}
+
+struct SearchHit: Hashable {
+    let page: Page
+    let lineIndex: Int
+    let line: String
+}
+
+/// The journal on disk: plain Markdown files in a folder.
+///
+///     Journal/
+///       daily/2026-12-02.md
+///       monthly/2026-12.md
+///       future.md
+///       collections/Reading list.md
+final class JournalStore {
+    let root: URL
+    private let fileManager = FileManager.default
+
+    init(root: URL) {
+        self.root = root
+    }
+
+    /// A chosen folder is used as the journal if it already is one (or is named "Journal");
+    /// otherwise — e.g. a client's folder — the journal lives in a `Journal` subfolder.
+    static func journalRoot(forChosenFolder folder: URL) -> URL {
+        let fm = FileManager.default
+        let looksLikeJournal = folder.lastPathComponent == "Journal"
+            || fm.fileExists(atPath: folder.appendingPathComponent("daily").path)
+            || fm.fileExists(atPath: folder.appendingPathComponent("future.md").path)
+        return looksLikeJournal ? folder : folder.appendingPathComponent("Journal")
+    }
+
+    // MARK: - Locations
+
+    var dailyFolder: URL { root.appendingPathComponent("daily") }
+    var monthlyFolder: URL { root.appendingPathComponent("monthly") }
+    var collectionsFolder: URL { root.appendingPathComponent("collections") }
+    var futureURL: URL { root.appendingPathComponent("future.md") }
+
+    func url(for page: Page) -> URL {
+        switch page {
+        case .daily(let day): return dailyFolder.appendingPathComponent("\(day.id).md")
+        case .monthly(let month): return monthlyFolder.appendingPathComponent("\(month.id).md")
+        case .future: return futureURL
+        case .collection(let name): return collectionsFolder.appendingPathComponent("\(name).md")
+        }
+    }
+
+    func page(for url: URL) -> Page? {
+        guard url.pathExtension == "md" else { return nil }
+        let name = url.deletingPathExtension().lastPathComponent
+        let folder = url.deletingLastPathComponent().standardizedFileURL.path
+        switch folder {
+        case dailyFolder.standardizedFileURL.path: return Day(id: name).map(Page.daily)
+        case monthlyFolder.standardizedFileURL.path: return YearMonth(id: name).map(Page.monthly)
+        case collectionsFolder.standardizedFileURL.path: return .collection(name)
+        case root.standardizedFileURL.path: return name == "future" ? .future : nil
+        default: return nil
+        }
+    }
+
+    // MARK: - Reading and writing
+
+    func exists(_ page: Page) -> Bool {
+        fileManager.fileExists(atPath: url(for: page).path)
+    }
+
+    /// The page's text, or "" if it doesn't exist yet.
+    func read(_ page: Page) -> String {
+        (try? String(contentsOf: url(for: page), encoding: .utf8)) ?? ""
+    }
+
+    func modificationDate(of page: Page) -> Date? {
+        try? fileManager.attributesOfItem(atPath: url(for: page).path)[.modificationDate] as? Date
+    }
+
+    func write(_ text: String, to page: Page) throws {
+        let url = url(for: page)
+        let folder = url.deletingLastPathComponent()
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        // Atomic save: write a hidden temp file next to the page, then rename it over the page,
+        // so a crash mid-write never leaves a half-written journal page.
+        let temp = folder.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        try Data(text.utf8).write(to: temp)
+        guard Darwin.rename(temp.path, url.path) == 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            try? fileManager.removeItem(at: temp)
+            throw error
+        }
+    }
+
+    func delete(_ page: Page) throws {
+        try fileManager.removeItem(at: url(for: page))
+    }
+
+    func rename(collection oldName: String, to newName: String) throws {
+        try fileManager.moveItem(at: url(for: .collection(oldName)), to: url(for: .collection(newName)))
+    }
+
+    // MARK: - Listing
+
+    /// Daily pages, newest first.
+    func dailyDays() -> [Day] {
+        markdownNames(in: dailyFolder).compactMap(Day.init(id:)).sorted(by: >)
+    }
+
+    /// Monthly logs, newest first.
+    func months() -> [YearMonth] {
+        markdownNames(in: monthlyFolder).compactMap(YearMonth.init(id:)).sorted(by: >)
+    }
+
+    func collections() -> [String] {
+        markdownNames(in: collectionsFolder).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func markdownNames(in folder: URL) -> [String] {
+        let files = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "md" }.map { $0.deletingPathExtension().lastPathComponent }
+    }
+
+    // MARK: - Migration
+
+    /// Brings the journal up to date for `today`: creates today's page, this month's log and
+    /// the future log, and rolls every open task from earlier days and months forward.
+    /// Returns whether any file changed.
+    @discardableResult
+    func runMigrations(today: Day) -> Bool {
+        var changed = false
+        do {
+            changed = try migrateMonths(into: today.yearMonth) || changed
+            if !exists(.future) {
+                try write(Templates.future(startingAfter: today.yearMonth), to: .future)
+                changed = true
+            }
+            changed = try migrateDays(into: today) || changed
+        } catch {
+            NSLog("MDBujo migration failed: \(error)")
+        }
+        return changed
+    }
+
+    private func migrateDays(into today: Day) throws -> Bool {
+        var changed = false
+        var todayText = read(.daily(today))
+        if !exists(.daily(today)) {
+            todayText = Templates.daily(today)
+            changed = true
+        }
+
+        var carried: [String] = []
+        for day in dailyDays().reversed() where day < today {
+            let result = Migration.extractOpenTasks(from: read(.daily(day)))
+            guard !result.carried.isEmpty else { continue }
+            try write(result.updated, to: .daily(day))
+            carried += result.carried
+        }
+
+        if !carried.isEmpty {
+            todayText = Migration.insert(carried, into: todayText)
+            changed = true
+        }
+        if changed { try write(todayText, to: .daily(today)) }
+        return changed
+    }
+
+    /// A new month's log is created once, pulling open tasks from earlier monthly logs and
+    /// that month's entries from the future log.
+    private func migrateMonths(into month: YearMonth) throws -> Bool {
+        guard !exists(.monthly(month)) else { return false }
+
+        var carried: [String] = []
+        for earlier in months().reversed() where earlier < month {
+            let result = Migration.extractOpenTasks(from: read(.monthly(earlier)))
+            guard !result.carried.isEmpty else { continue }
+            try write(result.updated, to: .monthly(earlier))
+            carried += result.carried
+        }
+
+        if exists(.future) {
+            let result = FutureLog.extract(month: month, from: read(.future))
+            if !result.carried.isEmpty {
+                try write(result.updated, to: .future)
+                carried += result.carried
+            }
+        }
+
+        var text = Templates.monthly(month)
+        if !carried.isEmpty { text = Migration.insert(carried, into: text, underHeading: "## Tasks") }
+        try write(text, to: .monthly(month))
+        return true
+    }
+
+    // MARK: - Scheduling and capture
+
+    /// Puts task lines on a future day's page, the month's log if it has started, or the future log.
+    func schedule(_ lines: [String], to target: ScheduleTarget) throws {
+        switch target {
+        case .day(let day):
+            let page = Page.daily(day)
+            let text = exists(page) ? read(page) : Templates.daily(day)
+            try write(Migration.append(lines, to: text), to: page)
+        case .month(let month) where exists(.monthly(month)):
+            let text = read(.monthly(month))
+            try write(insertAtEndOfTasks(lines, in: text), to: .monthly(month))
+        case .month(let month):
+            try write(FutureLog.add(lines, month: month, to: read(.future)), to: .future)
+        }
+    }
+
+    /// Adds lines at the end of a monthly log's `## Tasks` section.
+    private func insertAtEndOfTasks(_ newLines: [String], in text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        guard let heading = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## Tasks" }) else {
+            return Migration.insert(newLines, into: text, underHeading: "## Tasks")
+        }
+        let sectionEnd = lines[(heading + 1)...].firstIndex { $0.hasPrefix("#") } ?? lines.count
+        let lastContent = lines[(heading + 1)..<sectionEnd].lastIndex { !isBlank($0) } ?? heading + 1
+        lines.insert(contentsOf: newLines, at: lastContent + 1)
+        return lines.joined(separator: "\n")
+    }
+
+    /// Appends a quickly captured entry to today's page. Plain text becomes a task;
+    /// typed shortcuts (`- note`, `o event`, `x done`) become their BuJo symbols.
+    func quickCapture(_ entry: String, today: Day) throws {
+        let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let line: String
+        if let parsed = BulletLine.parse(trimmed) {
+            line = parsed.rendered
+        } else if let space = trimmed.firstIndex(of: " "),
+                  let prefix = LineEditing.substitution(forTypedLine: String(trimmed[..<space])) {
+            line = prefix + trimmed[trimmed.index(after: space)...]
+        } else {
+            line = "• " + trimmed
+        }
+
+        let page = Page.daily(today)
+        let text = exists(page) ? read(page) : Templates.daily(today)
+        try write(Migration.append([line], to: text), to: page)
+    }
+
+    // MARK: - Search
+
+    func search(_ query: String, limit: Int = 500) -> [SearchHit] {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        guard !needle.isEmpty else { return [] }
+
+        let pages: [Page] = dailyDays().map(Page.daily)
+            + months().map(Page.monthly)
+            + [.future]
+            + collections().map(Page.collection)
+
+        var hits: [SearchHit] = []
+        for page in pages where exists(page) {
+            for (index, line) in read(page).components(separatedBy: "\n").enumerated()
+            where line.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+                hits.append(SearchHit(page: page, lineIndex: index, line: line))
+                if hits.count >= limit { return hits }
+            }
+        }
+        return hits
+    }
+}

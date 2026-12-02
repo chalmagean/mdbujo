@@ -1,0 +1,329 @@
+import AppKit
+import SwiftUI
+
+/// A task waiting for the user to pick where to schedule it.
+struct PendingSchedule: Identifiable {
+    let id = UUID()
+    let lines: [String]
+    /// Marks the source lines as scheduled in the editor once a target is chosen.
+    let markSource: (ScheduleTarget) -> Void
+}
+
+/// State for one journal window.
+@MainActor
+final class JournalModel: ObservableObject {
+    let store: JournalStore
+    let name: String
+
+    @Published private(set) var page: Page
+    @Published private(set) var today: Day
+    @Published private(set) var days: [Day] = []
+    @Published private(set) var months: [YearMonth] = []
+    @Published private(set) var collections: [String] = []
+    @Published var searchText = "" { didSet { runSearch() } }
+    @Published private(set) var searchResults: [SearchHit] = []
+    @Published var pendingSchedule: PendingSchedule?
+    @Published var isCreatingCollection = false
+    @Published var errorMessage: String?
+
+    /// Changes whenever the editor must replace its contents with `text`.
+    @Published private(set) var loadToken = UUID()
+    /// A line the editor should reveal and select after the next load.
+    private(set) var lineToReveal: Int?
+
+    /// The current page's text; kept un-published so typing doesn't re-render SwiftUI.
+    private(set) var text = ""
+    private var isDirty = false
+    private var savedModificationDate: Date?
+    private var saveWork: DispatchWorkItem?
+
+    /// Open journals by root path, so quick capture and app quit can reach them.
+    private static var live: [String: WeakModel] = [:]
+
+    init(root: URL) {
+        store = JournalStore(root: root)
+        name = JournalModel.displayName(for: root)
+        today = Day.today()
+        page = .daily(Day.today())
+
+        store.runMigrations(today: today)
+        refreshLists()
+        load(.daily(today))
+        JournalModel.live[root.standardizedFileURL.path] = WeakModel(model: self)
+        RecentJournals.add(root)
+    }
+
+    /// "Acme Corp" for `~/Clients/Acme Corp/Journal`, otherwise the folder's own name.
+    static func displayName(for root: URL) -> String {
+        root.lastPathComponent == "Journal"
+            ? root.deletingLastPathComponent().lastPathComponent
+            : root.lastPathComponent
+    }
+
+    static func liveModel(for root: URL) -> JournalModel? {
+        live[root.standardizedFileURL.path]?.model
+    }
+
+    static func flushAll() {
+        live.values.forEach { $0.model?.flush() }
+    }
+
+    // MARK: - Navigation
+
+    func open(_ target: Page, revealing line: Int? = nil) {
+        flush()
+        load(target, revealing: line)
+    }
+
+    func goToday() { open(.daily(today)) }
+
+    func goToDay(offset: Int) {
+        guard case .daily(let day) = page else {
+            open(.daily(today.adding(days: offset)))
+            return
+        }
+        open(.daily(day.adding(days: offset)))
+    }
+
+    var currentDay: Day? {
+        if case .daily(let day) = page { return day }
+        return nil
+    }
+
+    private func load(_ target: Page, revealing line: Int? = nil) {
+        page = target
+        text = store.exists(target) ? store.read(target) : template(for: target)
+        isDirty = false
+        savedModificationDate = store.modificationDate(of: target)
+        lineToReveal = line
+        loadToken = UUID()
+    }
+
+    /// What an unwritten page starts with. It is only saved once the user types.
+    private func template(for page: Page) -> String {
+        switch page {
+        case .daily(let day): return Templates.daily(day)
+        case .monthly(let month): return Templates.monthly(month)
+        case .future: return Templates.future(startingAfter: today.yearMonth)
+        case .collection(let name): return "# \(name)\n\n"
+        }
+    }
+
+    func consumeLineToReveal() -> Int? {
+        defer { lineToReveal = nil }
+        return lineToReveal
+    }
+
+    // MARK: - Editing and saving
+
+    func textDidChange(_ newText: String) {
+        text = newText
+        isDirty = true
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.flush() }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    func flush() {
+        saveWork?.cancel()
+        saveWork = nil
+        guard isDirty else { return }
+        do {
+            try store.write(text, to: page)
+            isDirty = false
+            savedModificationDate = store.modificationDate(of: page)
+            refreshListsIfNeeded()
+        } catch {
+            errorMessage = "Couldn't save \(page.title): \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Keeping up with time and the disk
+
+    /// Called periodically and when the app becomes active: handles a new day and
+    /// edits made to the files by other apps.
+    func tick() {
+        let now = Day.today()
+        if now != today {
+            flush()
+            let wasOnToday = page == .daily(today)
+            today = now
+            store.runMigrations(today: now)
+            refreshLists()
+            if wasOnToday { load(.daily(now)) } else { reloadIfChangedOnDisk() }
+            return
+        }
+        reloadIfChangedOnDisk()
+    }
+
+    private func reloadIfChangedOnDisk() {
+        guard !isDirty, store.exists(page) else { return }
+        let date = store.modificationDate(of: page)
+        if date != savedModificationDate {
+            load(page)
+            refreshLists()
+        }
+    }
+
+    func refreshLists() {
+        days = store.dailyDays()
+        months = store.months()
+        collections = store.collections()
+    }
+
+    private func refreshListsIfNeeded() {
+        switch page {
+        case .daily(let day) where !days.contains(day): refreshLists()
+        case .monthly(let month) where !months.contains(month): refreshLists()
+        default: break
+        }
+    }
+
+    // MARK: - Collections
+
+    func createCollection(named rawName: String) {
+        let name = sanitized(rawName)
+        guard !name.isEmpty else { return }
+        flush()
+        if !store.exists(.collection(name)) {
+            try? store.write("# \(name)\n\n", to: .collection(name))
+        }
+        refreshLists()
+        open(.collection(name))
+    }
+
+    func renameCollection(_ oldName: String, to rawName: String) {
+        let name = sanitized(rawName)
+        guard !name.isEmpty, name != oldName, !store.exists(.collection(name)) else { return }
+        flush()
+        do {
+            try store.rename(collection: oldName, to: name)
+            refreshLists()
+            if page == .collection(oldName) { load(.collection(name)) }
+        } catch {
+            errorMessage = "Couldn't rename \(oldName): \(error.localizedDescription)"
+        }
+    }
+
+    func deleteCollection(_ name: String) {
+        if page == .collection(name) {
+            saveWork?.cancel()
+            isDirty = false
+        }
+        do {
+            try store.delete(.collection(name))
+            refreshLists()
+            if page == .collection(name) { load(.daily(today)) }
+        } catch {
+            errorMessage = "Couldn't delete \(name): \(error.localizedDescription)"
+        }
+    }
+
+    private func sanitized(_ name: String) -> String {
+        name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func revealInFinder() {
+        flush()
+        let url = store.exists(page) ? store.url(for: page) : store.root
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    // MARK: - Scheduling and capture
+
+    func requestSchedule(lines: [String], markSource: @escaping (ScheduleTarget) -> Void) {
+        guard !lines.isEmpty else { return }
+        pendingSchedule = PendingSchedule(lines: lines, markSource: markSource)
+    }
+
+    func confirmSchedule(_ pending: PendingSchedule, to target: ScheduleTarget) {
+        pendingSchedule = nil
+
+        // The editor's copy of this page would overwrite what we add to the file
+        let destination: Page
+        switch target {
+        case .day(let day): destination = .daily(day)
+        case .month(let month): destination = store.exists(.monthly(month)) ? .monthly(month) : .future
+        }
+        guard destination != page else {
+            errorMessage = "That task is already on \(page.title). Pick another day or month."
+            return
+        }
+
+        do {
+            // Save first: the target may be another page; marking the source edits this one
+            flush()
+            try store.schedule(pending.lines, to: target)
+            pending.markSource(target)
+            refreshLists()
+        } catch {
+            errorMessage = "Couldn't schedule: \(error.localizedDescription)"
+        }
+    }
+
+    func quickCapture(_ entry: String) {
+        flush()
+        do {
+            store.runMigrations(today: Day.today())
+            try store.quickCapture(entry, today: Day.today())
+            refreshLists()
+            if page == .daily(Day.today()) { load(page) }
+        } catch {
+            errorMessage = "Couldn't add entry: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Search
+
+    private func runSearch() {
+        flush()
+        searchResults = store.search(searchText)
+    }
+}
+
+private struct WeakModel {
+    weak var model: JournalModel?
+}
+
+/// Recently opened journals, most recent first.
+enum RecentJournals {
+    private static let key = "recentJournals"
+
+    static var all: [URL] {
+        (UserDefaults.standard.stringArray(forKey: key) ?? [])
+            .map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static var mostRecent: URL? { all.first }
+
+    static func add(_ root: URL) {
+        var paths = UserDefaults.standard.stringArray(forKey: key) ?? []
+        paths.removeAll { $0 == root.path }
+        paths.insert(root.path, at: 0)
+        UserDefaults.standard.set(Array(paths.prefix(15)), forKey: key)
+    }
+
+    static func remove(_ root: URL) {
+        var paths = UserDefaults.standard.stringArray(forKey: key) ?? []
+        paths.removeAll { $0 == root.path }
+        UserDefaults.standard.set(paths, forKey: key)
+    }
+
+    /// Asks for a folder and returns the journal root inside it (creating it).
+    @MainActor
+    static func chooseFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Open Journal"
+        panel.message = "Choose a client or project folder. The journal is kept in a “Journal” folder inside it."
+        guard panel.runModal() == .OK, let folder = panel.url else { return nil }
+        let root = JournalStore.journalRoot(forChosenFolder: folder)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+}

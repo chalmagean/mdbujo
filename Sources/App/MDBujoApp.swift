@@ -1,0 +1,102 @@
+import AppKit
+import SwiftUI
+
+@main
+struct MDBujoApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        WindowGroup("MDBujo", id: "journal", for: String.self) { $path in
+            JournalWindow(path: $path)
+        }
+        .defaultSize(width: 1100, height: 760)
+        .commands { JournalCommands() }
+    }
+}
+
+struct JournalCommands: Commands {
+    @FocusedObject private var model: JournalModel?
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Window") { openWindow(id: "journal") }
+                .keyboardShortcut("n")
+            Button("Open Journal Folder…") {
+                if let root = RecentJournals.chooseFolder() { openWindow(id: "journal", value: root.path) }
+            }
+            .keyboardShortcut("o")
+            Menu("Open Recent") {
+                ForEach(RecentJournals.all, id: \.self) { root in
+                    Button(JournalModel.displayName(for: root)) { openWindow(id: "journal", value: root.path) }
+                }
+            }
+            Divider()
+            Button("New Collection…") { model?.isCreatingCollection = true }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(model == nil)
+        }
+
+        CommandGroup(after: .saveItem) {
+            Button("Show in Finder") { model?.revealInFinder() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(model == nil)
+        }
+
+        CommandMenu("Go") {
+            Group {
+                Button("Today") { model?.goToday() }
+                    .keyboardShortcut("t")
+                Button("Previous Day") { model?.goToDay(offset: -1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Button("Next Day") { model?.goToDay(offset: 1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                Divider()
+                Button("Monthly Log") { if let model { model.open(.monthly(model.today.yearMonth)) } }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Future Log") { model?.open(.future) }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+            }
+            .disabled(model == nil)
+        }
+
+        CommandMenu("Entry") {
+            entry("Task  •", #selector(BujoTextView.bujoMakeTask(_:)), "1")
+            entry("Event  ○", #selector(BujoTextView.bujoMakeEvent(_:)), "2")
+            entry("Note  –", #selector(BujoTextView.bujoMakeNote(_:)), "3")
+            Divider()
+            entry("Toggle Done  ×", #selector(BujoTextView.bujoToggleDone(_:)), "d")
+            entry("Cancel Task", #selector(BujoTextView.bujoToggleCancelled(_:)), "x", [.command, .shift])
+            entry("Schedule…  <", #selector(BujoTextView.bujoSchedule(_:)), "s", [.command, .shift])
+            Divider()
+            entry("Priority  *", #selector(BujoTextView.bujoTogglePriority(_:)), "1", [.command, .option])
+            entry("Inspiration  !", #selector(BujoTextView.bujoToggleInspiration(_:)), "2", [.command, .option])
+            Divider()
+            entry("Indent", #selector(BujoTextView.bujoIndent(_:)), "]")
+            entry("Outdent", #selector(BujoTextView.bujoOutdent(_:)), "[")
+        }
+
+        CommandGroup(after: .help) {
+            Button("Quick Capture  ⌃⌥B") { QuickCapture.shared.show() }
+        }
+    }
+
+    /// A menu item that sends an editor action to whichever text view has focus.
+    private func entry(_ title: String, _ action: Selector, _ key: KeyEquivalent,
+                       _ modifiers: EventModifiers = .command) -> some View {
+        Button(title) { NSApp.sendAction(action, to: nil, from: nil) }
+            .keyboardShortcut(key, modifiers: modifiers)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        QuickCapture.shared.registerHotKey()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { JournalModel.flushAll() }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
