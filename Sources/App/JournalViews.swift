@@ -160,9 +160,17 @@ struct SidebarView: View {
 
             Section("Daily Log") {
                 ForEach(groupedDays, id: \.month) { group in
-                    DisclosureGroup(group.month.title) {
+                    DisclosureGroup {
                         ForEach(group.days, id: \.self) { day in
                             dayRow(day).tag(Page.daily(day))
+                        }
+                    } label: {
+                        // A collapsed month still shows that it has tasks left to migrate
+                        HStack {
+                            Text(group.month.title)
+                            Spacer()
+                            let open = group.days.reduce(0) { $0 + (model.openTaskCounts[$1] ?? 0) }
+                            if open > 0 { OpenTasksPill(count: open) }
                         }
                     }
                 }
@@ -197,6 +205,9 @@ struct SidebarView: View {
             Spacer()
             if day > model.today {
                 Image(systemName: "clock").foregroundStyle(.secondary).font(.caption)
+            }
+            if let open = model.openTaskCounts[day] {
+                OpenTasksPill(count: open)
             }
         }
     }
@@ -237,12 +248,29 @@ struct SidebarView: View {
             Divider()
             MonthCalendarView(today: model.today,
                               selected: model.currentDay,
-                              daysWithPages: Set(model.days)) { day in
+                              daysWithPages: Set(model.days),
+                              daysWithOpenTasks: Set(model.openTaskCounts.keys)) { day in
                 if model.page != .daily(day) { model.open(.daily(day)) }
             }
             .padding(12)
         }
         .background(.bar)
+    }
+}
+
+/// A red count of tasks still to migrate.
+struct OpenTasksPill: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.caption2.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color.red))
+            .help(count == 1 ? "1 task to migrate" : "\(count) tasks to migrate")
     }
 }
 

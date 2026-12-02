@@ -68,6 +68,24 @@ let migrationTests: [TestCase] = [
         expectEqual(result.carried, [])
         expectEqual(result.updated, source)
     },
+    TestCase(name: "counts open tasks at any depth, ignoring closed and cancelled ones") {
+        let source = """
+        # Day
+
+        – Staging Checks
+          – #795:
+            × uploaded HEIC
+            • upload a JPEG
+            • generate PDFs
+        * • priority
+        > moved
+        < scheduled → 2026-12-10
+        • ~~dropped~~
+        ○ event
+        """
+        expectEqual(Migration.openTaskCount(in: source), 3)
+        expectEqual(Migration.openTaskCount(in: "# Day\n\n× done\n"), 0)
+    },
     TestCase(name: "insert places lines right after the title heading") {
         let today = "# Wednesday\n\n– existing\n"
         expectEqual(Migration.insert(["• a", "• b"], into: today),
