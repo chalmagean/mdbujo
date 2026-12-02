@@ -23,6 +23,16 @@ let calendarTests: [TestCase] = [
         expectEqual(month.numberOfDays, 31)
         expectEqual(YearMonth(year: 2027, month: 2).numberOfDays, 28)
     },
+    TestCase(name: "leading blank days for a month grid depend on the first weekday") {
+        // December 2026 starts on a Tuesday; February 2027 on a Monday
+        let december = YearMonth(year: 2026, month: 12)
+        let february = YearMonth(year: 2027, month: 2)
+        expectEqual(december.leadingBlankDays(firstWeekday: 2), 1)   // weeks start Monday
+        expectEqual(december.leadingBlankDays(firstWeekday: 1), 2)   // weeks start Sunday
+        expectEqual(february.leadingBlankDays(firstWeekday: 2), 0)
+        expectEqual(february.leadingBlankDays(firstWeekday: 1), 1)
+        expectEqual(YearMonth(year: 2027, month: 8).leadingBlankDays(firstWeekday: 2), 6) // a Sunday start
+    },
     TestCase(name: "daily template has a readable title") {
         expectEqual(Templates.daily(Day(year: 2026, month: 12, day: 2)),
                     "# Wednesday, 2 December 2026\n\n")

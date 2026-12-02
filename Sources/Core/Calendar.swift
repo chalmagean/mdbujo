@@ -114,6 +114,13 @@ struct YearMonth: Hashable, Comparable {
 
     var days: [Day] { (1...numberOfDays).map { Day(year: year, month: month, day: $0) } }
 
+    /// Empty cells before day 1 in a month grid whose weeks start on `firstWeekday`
+    /// (1 = Sunday, 2 = Monday… as in `Calendar.firstWeekday`).
+    func leadingBlankDays(firstWeekday: Int) -> Int {
+        let weekdayOfFirst = gregorian.component(.weekday, from: firstDay.utcDate!)
+        return (weekdayOfFirst - firstWeekday + 7) % 7
+    }
+
     func adding(months: Int) -> YearMonth {
         let total = year * 12 + (month - 1) + months
         return YearMonth(year: total / 12, month: total % 12 + 1)
