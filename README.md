@@ -33,7 +33,7 @@ Acme Corp/
 |---|---|---|---|
 | Task | `• Call the accountant` | ⌘1 | `. ` |
 | Done | `× Call the accountant` | ⌘D or click the bullet | `x ` |
-| Migrated | `> Call the accountant` | automatic | |
+| Migrated | `> Call the accountant` | type it | |
 | Scheduled | `< Renew domain → 2027-01-15` | ⌘⇧S | |
 | Cancelled | `• ~~Old idea~~` | ⌘⇧X | |
 | Event | `○ 14:00 Dentist` | ⌘2 | `o ` |
@@ -44,11 +44,11 @@ Acme Corp/
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
 
-## Migration (automatic)
+## Migration
 
-- **Every day:** open tasks from earlier days move to the top of today's page, and the originals become `>`.
-  A task's notes and open subtasks go with it.
-- **Every month:** the new monthly log takes the open tasks from earlier monthly logs, plus
+- **Every day:** a fresh page for today is created. Open tasks on earlier days stay where they are;
+  copy what you still need, with whatever context it needs, and mark the originals `>`.
+- **Every month (automatic):** the new monthly log takes the open tasks from earlier monthly logs, plus
   that month's section of the future log.
 - **Schedule** (⌘⇧S): sends a task to a future day, or to a month (the future log, or this month's log).
 

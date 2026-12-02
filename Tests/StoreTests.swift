@@ -11,32 +11,22 @@ let storeTests: [TestCase] = [
         expect(store.read(.monthly(YearMonth(year: 2026, month: 12))).hasPrefix("# December 2026"))
         expect(store.read(.future).contains("## January 2027"))
     },
-    TestCase(name: "open tasks from earlier days roll into today automatically") {
+    TestCase(name: "open tasks on earlier days stay where they are") {
         let store = JournalStore(root: makeTempDir())
-        try store.write("# Old\n\n• oldest\n", to: .daily(Day(year: 2026, month: 11, day: 20)))
         try store.write("# Yesterday\n\n• Call\n× Done\n", to: .daily(dec1))
 
-        let changed = store.runMigrations(today: dec2)
-
-        expect(changed)
-        expectEqual(store.read(.daily(dec2)), "# Wednesday, 2 December 2026\n\n• oldest\n• Call\n")
-        expectEqual(store.read(.daily(dec1)), "# Yesterday\n\n> Call\n× Done\n")
-        expectEqual(store.read(.daily(Day(year: 2026, month: 11, day: 20))), "# Old\n\n> oldest\n")
-    },
-    TestCase(name: "migration is idempotent") {
-        let store = JournalStore(root: makeTempDir())
-        try store.write("# Yesterday\n\n• Call\n", to: .daily(dec1))
         store.runMigrations(today: dec2)
+
+        expectEqual(store.read(.daily(dec2)), "# Wednesday, 2 December 2026\n\n")
+        expectEqual(store.read(.daily(dec1)), "# Yesterday\n\n• Call\n× Done\n")
+    },
+    TestCase(name: "an existing page for today is left alone") {
+        let store = JournalStore(root: makeTempDir())
+        store.runMigrations(today: dec2)
+        try store.write("# Today\n\n• mine\n", to: .daily(dec2))
         let changedAgain = store.runMigrations(today: dec2)
         expect(!changedAgain)
-        expectEqual(store.read(.daily(dec2)), "# Wednesday, 2 December 2026\n\n• Call\n")
-    },
-    TestCase(name: "future-dated daily pages are not migrated") {
-        let store = JournalStore(root: makeTempDir())
-        let later = Day(year: 2026, month: 12, day: 10)
-        try store.write("# Later\n\n• scheduled\n", to: .daily(later))
-        store.runMigrations(today: dec2)
-        expectEqual(store.read(.daily(later)), "# Later\n\n• scheduled\n")
+        expectEqual(store.read(.daily(dec2)), "# Today\n\n• mine\n")
     },
     TestCase(name: "a new month pulls open monthly tasks and its future log entries") {
         let store = JournalStore(root: makeTempDir())
