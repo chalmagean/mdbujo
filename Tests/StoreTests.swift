@@ -20,6 +20,16 @@ let storeTests: [TestCase] = [
         expectEqual(store.read(.daily(dec2)), "# Wednesday, 2 December 2026\n\n")
         expectEqual(store.read(.daily(dec1)), "# Yesterday\n\n• Call\n× Done\n")
     },
+    TestCase(name: "counts open tasks left on days before today") {
+        let store = JournalStore(root: makeTempDir())
+        let nov30 = Day(year: 2026, month: 11, day: 30)
+        try store.write("# Old\n\n> moved\n× done\n", to: .daily(nov30))
+        try store.write("# Yesterday\n\n• Call\n  • sub\n", to: .daily(dec1))
+        try store.write("# Today\n\n• today's\n", to: .daily(dec2))
+        try store.write("# Later\n\n• future\n", to: .daily(Day(year: 2026, month: 12, day: 10)))
+
+        expectEqual(store.openTaskCounts(before: dec2), [dec1: 2])
+    },
     TestCase(name: "an existing page for today is left alone") {
         let store = JournalStore(root: makeTempDir())
         store.runMigrations(today: dec2)

@@ -131,6 +131,16 @@ final class JournalStore {
         markdownNames(in: monthlyFolder).compactMap(YearMonth.init(id:)).sorted(by: >)
     }
 
+    /// Days before `today` that still have open tasks, with how many: the ones left to migrate.
+    func openTaskCounts(before today: Day) -> [Day: Int] {
+        var counts: [Day: Int] = [:]
+        for day in dailyDays() where day < today {
+            let count = Migration.openTaskCount(in: read(.daily(day)))
+            if count > 0 { counts[day] = count }
+        }
+        return counts
+    }
+
     func collections() -> [String] {
         markdownNames(in: collectionsFolder).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }

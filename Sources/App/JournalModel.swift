@@ -20,6 +20,8 @@ final class JournalModel: ObservableObject {
     @Published private(set) var days: [Day] = []
     @Published private(set) var months: [YearMonth] = []
     @Published private(set) var collections: [String] = []
+    /// Past days with open tasks still to migrate, and how many.
+    @Published private(set) var openTaskCounts: [Day: Int] = [:]
     @Published var searchText = "" { didSet { runSearch() } }
     @Published private(set) var searchResults: [SearchHit] = []
     @Published var pendingSchedule: PendingSchedule?
@@ -134,6 +136,7 @@ final class JournalModel: ObservableObject {
             isDirty = false
             savedModificationDate = store.modificationDate(of: page)
             refreshListsIfNeeded()
+            updateOpenTaskCount()
         } catch {
             errorMessage = "Couldn't save \(page.title): \(error.localizedDescription)"
         }
@@ -170,6 +173,16 @@ final class JournalModel: ObservableObject {
         days = store.dailyDays()
         months = store.months()
         collections = store.collections()
+        openTaskCounts = store.openTaskCounts(before: today)
+    }
+
+    /// Keeps the current page's count in step with what was just saved, without rescanning every day.
+    private func updateOpenTaskCount() {
+        guard case .daily(let day) = page, day < today else { return }
+        let count = Migration.openTaskCount(in: text)
+        if openTaskCounts[day] != (count > 0 ? count : nil) {
+            openTaskCounts[day] = count > 0 ? count : nil
+        }
     }
 
     private func refreshListsIfNeeded() {

@@ -48,6 +48,8 @@ Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are st
 
 - **Every day:** a fresh page for today is created. Open tasks on earlier days stay where they are;
   copy what you still need, with whatever context it needs, and mark the originals `>`.
+  Past days with open tasks show a red pill in the sidebar and on the calendar until every task
+  is `>`, `×`, `<` or cancelled.
 - **Every month (automatic):** the new monthly log takes the open tasks from earlier monthly logs, plus
   that month's section of the future log.
 - **Schedule** (⌘⇧S): sends a task to a future day, or to a month (the future log, or this month's log).

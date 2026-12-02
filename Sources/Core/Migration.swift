@@ -47,6 +47,11 @@ enum Migration {
         return (lines.joined(separator: "\n"), carried)
     }
 
+    /// How many open tasks (`•`, not cancelled) a page has, at any depth.
+    static func openTaskCount(in text: String) -> Int {
+        text.components(separatedBy: "\n").count { BulletLine.parse($0)?.isOpenTask == true }
+    }
+
     /// Inserts lines at the top of a section: under `heading` (added at the end if missing),
     /// or, with no heading given, right after the page's `# ` title (or at the very top).
     static func insert(_ newLines: [String], into text: String, underHeading heading: String? = nil) -> String {

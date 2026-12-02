@@ -1,19 +1,22 @@
 import SwiftUI
 
 /// A month calendar that fills its width: day cells grow with the sidebar.
-/// Shows today, the open day, and which days already have a page.
+/// Shows today, the open day, which days already have a page, and which still have tasks to migrate.
 struct MonthCalendarView: View {
     let today: Day
     let selected: Day?
     let daysWithPages: Set<Day>
+    let daysWithOpenTasks: Set<Day>
     let onSelect: (Day) -> Void
 
     @State private var month: YearMonth
 
-    init(today: Day, selected: Day?, daysWithPages: Set<Day>, onSelect: @escaping (Day) -> Void) {
+    init(today: Day, selected: Day?, daysWithPages: Set<Day>, daysWithOpenTasks: Set<Day>,
+         onSelect: @escaping (Day) -> Void) {
         self.today = today
         self.selected = selected
         self.daysWithPages = daysWithPages
+        self.daysWithOpenTasks = daysWithOpenTasks
         self.onSelect = onSelect
         _month = State(initialValue: (selected ?? today).yearMonth)
     }
@@ -38,7 +41,8 @@ struct MonthCalendarView: View {
                     DayCell(day: day,
                             isToday: day == today,
                             isSelected: day == selected,
-                            hasPage: daysWithPages.contains(day))
+                            hasPage: daysWithPages.contains(day),
+                            hasOpenTasks: daysWithOpenTasks.contains(day))
                         .onTapGesture { onSelect(day) }
                 }
             }
@@ -82,6 +86,7 @@ private struct DayCell: View {
     let isToday: Bool
     let isSelected: Bool
     let hasPage: Bool
+    let hasOpenTasks: Bool
 
     @State private var isHovered = false
 
@@ -101,11 +106,19 @@ private struct DayCell: View {
                     .font(.system(size: min(14, max(11, size * 0.38)), weight: isToday || isSelected ? .semibold : .regular))
                     .monospacedDigit()
                     .foregroundStyle(isSelected ? Color.white : isToday ? Color.accentColor : Color.primary)
-                // Days that already have a page get a dot
-                if hasPage {
+                let mark = min(5, max(3, size * 0.09))
+                if hasOpenTasks {
+                    // Tasks left to migrate: a red pill
+                    Capsule()
+                        .fill(Color.red)
+                        .overlay(Capsule().strokeBorder(Color.white, lineWidth: isSelected ? 1 : 0))
+                        .frame(width: mark * 3, height: mark + 1)
+                        .offset(y: min(14, size * 0.3))
+                } else if hasPage {
+                    // Days that already have a page get a dot
                     Circle()
                         .fill(isSelected ? Color.white : Color.secondary)
-                        .frame(width: min(5, max(3, size * 0.09)), height: min(5, max(3, size * 0.09)))
+                        .frame(width: mark, height: mark)
                         .offset(y: min(14, size * 0.3))
                 }
             }
