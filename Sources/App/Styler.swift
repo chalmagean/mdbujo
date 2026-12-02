@@ -51,14 +51,79 @@ enum Styler {
         } else if let bullet = BulletLine.parse(line) {
             styleBullet(storage, lineRange: lineRange, bullet: bullet)
         } else if let match = calendarDay.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) {
-            // Monthly log calendar lines: "06 Sun …"
-            let isWeekend = line.contains("Sat") || line.contains("Sun")
-            storage.addAttributes([
-                .font: NSFont.monospacedDigitSystemFont(ofSize: bodySize, weight: .medium),
-                .foregroundColor: isWeekend ? NSColor.systemOrange : NSColor.secondaryLabelColor,
-            ], range: NSRange(location: lineRange.location + match.range.location, length: match.range.length))
+            styleCalendarLine(storage, lineRange: lineRange, match: match)
         }
         styleInline(storage, lineRange: lineRange, line: line)
+    }
+
+    // MARK: - Monthly calendar table
+
+    /// Column layout for monthly-log calendar lines ("06 Sun Dentist"), drawn as a table:
+    /// day numbers right-aligned, weekdays in their own column, and entries on one left edge.
+    /// Only attributes change; the file keeps the plain "06 Sun …" text.
+    private enum CalendarColumns {
+        static let dayFont = NSFont.monospacedDigitSystemFont(ofSize: bodySize, weight: .medium)
+        static let weekdayFont = NSFont.systemFont(ofSize: bodySize - 2, weight: .medium)
+
+        static let digitWidth = width("0", dayFont)
+        /// Where the weekday column starts.
+        static let weekdayX = digitWidth * 2 + 10
+        /// Where the entry text starts: after the widest weekday name plus a gutter.
+        static let textX = weekdayX
+            + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { width($0, weekdayFont) }.max()!
+            + 18
+
+        static func width(_ string: String, _ font: NSFont) -> CGFloat {
+            NSAttributedString(string: string, attributes: [.font: font]).size().width
+        }
+    }
+
+    private static func styleCalendarLine(_ storage: NSTextStorage, lineRange: NSRange, match: NSTextCheckingResult) {
+        let start = lineRange.location
+        let dayRange = match.range(at: 1)
+        let weekdayRange = match.range(at: 2)
+        let dayText = (storage.string as NSString).substring(with: NSRange(location: start + dayRange.location, length: dayRange.length))
+        let weekday = (storage.string as NSString).substring(with: NSRange(location: start + weekdayRange.location, length: weekdayRange.length))
+        let isWeekend = weekday == "Sat" || weekday == "Sun"
+        let accent: NSColor = isWeekend ? .systemOrange : .secondaryLabelColor
+
+        // Day number, right-aligned in a two-digit column
+        storage.addAttributes([.font: CalendarColumns.dayFont, .foregroundColor: accent],
+                              range: NSRange(location: start + dayRange.location, length: dayRange.length))
+        var leadingIndent: CGFloat = 0
+        if dayText.count == 1 {
+            leadingIndent = CalendarColumns.digitWidth            // "1 Mon": push the digit right
+        } else if dayText.hasPrefix("0") {
+            storage.addAttribute(.foregroundColor, value: NSColor.clear,  // "01": hide the leading zero
+                                 range: NSRange(location: start + dayRange.location, length: 1))
+        }
+
+        // Space after the day: stretch it so the weekday starts at its column
+        let firstSpace = NSRange(location: start + NSMaxRange(dayRange), length: 1)
+        let spaceWidth = CalendarColumns.width(" ", CalendarColumns.dayFont)
+        storage.addAttributes([.font: CalendarColumns.dayFont,
+                               .kern: CalendarColumns.weekdayX - CalendarColumns.digitWidth * 2 - spaceWidth],
+                              range: firstSpace)
+
+        // Weekday
+        let weekdayAbsolute = NSRange(location: start + weekdayRange.location, length: weekdayRange.length)
+        storage.addAttributes([.font: CalendarColumns.weekdayFont, .foregroundColor: accent], range: weekdayAbsolute)
+
+        // Space after the weekday: stretch it so the entry starts at the text column
+        let secondSpace = NSRange(location: NSMaxRange(weekdayAbsolute), length: 1)
+        if NSMaxRange(secondSpace) <= NSMaxRange(lineRange),
+           (storage.string as NSString).substring(with: secondSpace) == " " {
+            let used = CalendarColumns.weekdayX + CalendarColumns.width(weekday, CalendarColumns.weekdayFont)
+                + CalendarColumns.width(" ", CalendarColumns.weekdayFont)
+            storage.addAttributes([.font: CalendarColumns.weekdayFont, .kern: CalendarColumns.textX - used],
+                                  range: secondSpace)
+        }
+
+        // Wrapped entries stay in the text column
+        let style = paragraph(headIndent: CalendarColumns.textX).mutableCopy() as! NSMutableParagraphStyle
+        style.firstLineHeadIndent = leadingIndent
+        style.lineSpacing = 4
+        storage.addAttribute(.paragraphStyle, value: style, range: lineRange)
     }
 
     private static func headingLevel(_ line: String) -> Int? {
@@ -126,7 +191,8 @@ enum Styler {
 
     // MARK: - Inline Markdown
 
-    private static let calendarDay = try! NSRegularExpression(pattern: "^\\d{2} (Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b")
+    /// "06 Sun …" or "6 Sun …": group 1 is the day number, group 2 the weekday.
+    private static let calendarDay = try! NSRegularExpression(pattern: "^(\\d{1,2}) (Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b")
     private static let bold = try! NSRegularExpression(pattern: "\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*")
     private static let italic = try! NSRegularExpression(pattern: "(?<![*\\w])[*_](?=[^\\s*_])([^*_\\n]+?)(?<=\\S)[*_](?![*\\w])")
     private static let code = try! NSRegularExpression(pattern: "`[^`\\n]+`")
