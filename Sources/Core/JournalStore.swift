@@ -143,7 +143,8 @@ final class JournalStore {
     // MARK: - Migration
 
     /// Brings the journal up to date for `today`: creates today's page, this month's log and
-    /// the future log, and rolls every open task from earlier days and months forward.
+    /// the future log, and rolls open tasks from earlier months forward. Daily pages are not
+    /// migrated automatically.
     /// Returns whether any file changed.
     @discardableResult
     func runMigrations(today: Day) -> Bool {
@@ -154,35 +155,19 @@ final class JournalStore {
                 try write(Templates.future(startingAfter: today.yearMonth), to: .future)
                 changed = true
             }
-            changed = try migrateDays(into: today) || changed
+            changed = try createToday(today) || changed
         } catch {
             NSLog("MDBujo migration failed: \(error)")
         }
         return changed
     }
 
-    private func migrateDays(into today: Day) throws -> Bool {
-        var changed = false
-        var todayText = read(.daily(today))
-        if !exists(.daily(today)) {
-            todayText = Templates.daily(today)
-            changed = true
-        }
-
-        var carried: [String] = []
-        for day in dailyDays().reversed() where day < today {
-            let result = Migration.extractOpenTasks(from: read(.daily(day)))
-            guard !result.carried.isEmpty else { continue }
-            try write(result.updated, to: .daily(day))
-            carried += result.carried
-        }
-
-        if !carried.isEmpty {
-            todayText = Migration.insert(carried, into: todayText)
-            changed = true
-        }
-        if changed { try write(todayText, to: .daily(today)) }
-        return changed
+    /// Creates today's page if it doesn't exist yet. Open tasks on earlier days are left
+    /// where they are, to be carried forward by hand with their context.
+    private func createToday(_ today: Day) throws -> Bool {
+        guard !exists(.daily(today)) else { return false }
+        try write(Templates.daily(today), to: .daily(today))
+        return true
     }
 
     /// A new month's log is created once, pulling open tasks from earlier monthly logs and
