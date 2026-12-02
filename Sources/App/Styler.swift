@@ -43,6 +43,13 @@ enum Styler {
     // MARK: - Lines
 
     private static func styleLine(_ storage: NSTextStorage, lineRange: NSRange) {
+        // Folding is view state, not style: keep it across the restyle
+        var foldedRanges: [NSRange] = []
+        storage.enumerateAttribute(.bujoFolded, in: lineRange) { value, range, _ in
+            if value != nil { foldedRanges.append(range) }
+        }
+        defer { foldedRanges.forEach { storage.addAttribute(.bujoFolded, value: true, range: $0) } }
+
         storage.setAttributes(baseAttributes, range: lineRange)
         guard lineRange.length > 0 else { return }
         let line = (storage.string as NSString).substring(with: lineRange)

@@ -37,6 +37,7 @@ struct EditorView: NSViewRepresentable {
         textView.delegate = context.coordinator
         storage.delegate = context.coordinator
         textView.model = model
+        layoutManager.delegate = textView.foldingDelegate
 
         let scrollView = NSScrollView()
         scrollView.documentView = textView
@@ -96,6 +97,20 @@ struct EditorView: NSViewRepresentable {
             Styler.style(textStorage, in: editedRange)
         }
 
+        /// Edits never happen inside a fold out of sight: touching one unfolds it first.
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
+                      replacementString: String?) -> Bool {
+            (textView as? BujoTextView)?.unfoldTouching(affectedCharRange)
+            return true
+        }
+
+        /// The caret skips over folded lines.
+        func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange oldSelectedCharRange: NSRange,
+                      toCharacterRange newSelectedCharRange: NSRange) -> NSRange {
+            (textView as? BujoTextView)?.selectionAvoidingFolds(from: oldSelectedCharRange, to: newSelectedCharRange)
+                ?? newSelectedCharRange
+        }
+
         @MainActor
         func textDidChange(_ notification: Notification) {
             guard !isLoading, let textView else { return }
@@ -108,6 +123,19 @@ struct EditorView: NSViewRepresentable {
 /// indenting with Tab, clickable bullets, and the Entry menu commands.
 final class BujoTextView: NSTextView {
     weak var model: JournalModel?
+
+    /// Hides folded lines; the layout manager only holds it weakly.
+    let foldingDelegate = FoldingLayoutDelegate()
+
+    /// Text typed next to a fold must never inherit the fold.
+    override var typingAttributes: [NSAttributedString.Key: Any] {
+        get { super.typingAttributes }
+        set {
+            var attributes = newValue
+            attributes[.bujoFolded] = nil
+            super.typingAttributes = attributes
+        }
+    }
 
     /// The journal being typed in becomes the target for quick capture.
     override func becomeFirstResponder() -> Bool {
@@ -195,6 +223,17 @@ final class BujoTextView: NSTextView {
             // An empty bullet: Return removes it instead of starting another
             _ = replace(line, with: String(lineText.prefix { $0 == " " || $0 == "\t" }))
         case .prefix(let prefix):
+            // On a folded item, the new line goes after everything folded under it
+            if let folded = foldedRange(at: caret), caret == folded.location {
+                // Explicit attributes: inserted text would otherwise inherit the fold before it
+                let insertion = "\n" + prefix
+                let at = NSRange(location: NSMaxRange(folded), length: 0)
+                guard shouldChangeText(in: at, replacementString: insertion) else { return }
+                textStorage?.replaceCharacters(in: at, with: NSAttributedString(string: insertion, attributes: Styler.baseAttributes))
+                didChangeText()
+                setSelectedRange(NSRange(location: at.location + (insertion as NSString).length, length: 0))
+                return
+            }
             super.insertNewline(sender)
             if !prefix.isEmpty { insertText(prefix, replacementRange: selectedRange()) }
         }
@@ -258,20 +297,50 @@ final class BujoTextView: NSTextView {
         super.deleteBackward(sender)
     }
 
-    /// Clicking a task's bullet toggles it done.
+    /// Clicking a task's bullet toggles it done; ⌥-clicking any bullet folds what's nested under it.
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if event.clickCount == 1, let index = bulletIndex(at: point) {
-            let caret = selectedRange()
-            setSelectedRange(NSRange(location: index, length: 0))
-            transformSelectedLines(LineEditing.toggleDone)
-            setSelectedRange(caret)
-            return
+        if event.clickCount == 1, let hit = bulletHit(at: point) {
+            if event.modifierFlags.contains(.option) {
+                if toggleFold(lineRange: hit.line) { return }
+            } else if hit.bullet == .task || hit.bullet == .done {
+                let caret = selectedRange()
+                setSelectedRange(NSRange(location: hit.index, length: 0))
+                transformSelectedLines(LineEditing.toggleDone)
+                setSelectedRange(caret)
+                return
+            }
         }
         super.mouseDown(with: event)
     }
 
-    private func bulletIndex(at point: NSPoint) -> Int? {
+    /// AppKit's arrow movement gets lost in folded (glyph-less) text: step over folds ourselves.
+    override func moveRight(_ sender: Any?) {
+        let caret = selectedRange()
+        if caret.length == 0, let folded = foldedRange(at: caret.location), folded.location == caret.location {
+            setSelectedRange(NSRange(location: min(NSMaxRange(folded) + 1, nsString.length), length: 0))
+            return
+        }
+        super.moveRight(sender)
+    }
+
+    override func moveLeft(_ sender: Any?) {
+        let caret = selectedRange()
+        if caret.length == 0, caret.location >= 2, let folded = foldedRange(at: caret.location - 2),
+           NSMaxRange(folded) + 1 == caret.location {
+            setSelectedRange(NSRange(location: folded.location, length: 0))
+            return
+        }
+        super.moveLeft(sender)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawFoldBadges()
+    }
+
+    /// The bullet symbol under `point`, with its line (text only, no line break).
+    private func bulletHit(at point: NSPoint) -> (index: Int, line: NSRange, bullet: Bullet)? {
         guard let layoutManager, let textContainer else { return nil }
         let containerPoint = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
         var fraction: CGFloat = 0
@@ -282,10 +351,9 @@ final class BujoTextView: NSTextView {
         let index = layoutManager.characterIndexForGlyph(at: glyph)
         guard index < nsString.length else { return nil }
         let line = lineRange(at: index)
-        guard let bullet = BulletLine.parse(nsString.substring(with: line)),
-              bullet.bullet == .task || bullet.bullet == .done else { return nil }
+        guard let bullet = BulletLine.parse(nsString.substring(with: line)) else { return nil }
         let symbolOffset = (bullet.indent as NSString).length + (bullet.signifier == nil ? 0 : 2)
-        return index == line.location + symbolOffset ? index : nil
+        return index == line.location + symbolOffset ? (index, line, bullet.bullet) : nil
     }
 
     // MARK: - Entry menu actions (sent down the responder chain)
