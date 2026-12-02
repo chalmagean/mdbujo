@@ -194,7 +194,6 @@ struct SidebarView: View {
     private func dayRow(_ day: Day) -> some View {
         HStack {
             Text(day.shortTitle)
-                .fontWeight(day == model.today ? .semibold : .regular)
             Spacer()
             if day > model.today {
                 Image(systemName: "clock").foregroundStyle(.secondary).font(.caption)
