@@ -15,7 +15,7 @@ enum Migration {
                 continue
             }
             let baseWidth = indentWidth(of: lines[index])
-            let end = subtreeEnd(lines, from: index, baseWidth: baseWidth)
+            let end = index + 1 + Outline.childCount(of: index, in: lines)
 
             // The task itself, carried with no indentation
             var copy = task
@@ -85,15 +85,6 @@ enum Migration {
     }
 
     // MARK: - Helpers
-
-    /// Index just past the lines nested deeper than `baseWidth` (a blank line ends the subtree).
-    private static func subtreeEnd(_ lines: [String], from index: Int, baseWidth: Int) -> Int {
-        var end = index + 1
-        while end < lines.count, !isBlank(lines[end]), indentWidth(of: lines[end]) > baseWidth {
-            end += 1
-        }
-        return end
-    }
 
     private static func markedMigrated(_ line: BulletLine) -> String {
         var line = line
