@@ -4,15 +4,6 @@ private let dec1 = Day(year: 2026, month: 12, day: 1)
 private let dec2 = Day(year: 2026, month: 12, day: 2)
 
 let storeTests: [TestCase] = [
-    TestCase(name: "journal root: a plain folder gets a Journal subfolder") {
-        let client = makeTempDir()
-        expectEqual(JournalStore.journalRoot(forChosenFolder: client).lastPathComponent, "Journal")
-
-        let existing = makeTempDir()
-        try FileManager.default.createDirectory(at: existing.appendingPathComponent("daily"),
-                                                withIntermediateDirectories: true)
-        expectEqual(JournalStore.journalRoot(forChosenFolder: existing), existing)
-    },
     TestCase(name: "first run creates today, this month, and the future log") {
         let store = JournalStore(root: makeTempDir())
         store.runMigrations(today: dec2)

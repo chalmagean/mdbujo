@@ -312,7 +312,7 @@ enum RecentJournals {
         UserDefaults.standard.set(paths, forKey: key)
     }
 
-    /// Asks for a folder and returns the journal root inside it (creating it).
+    /// Asks for a folder and returns it; the journal is kept directly in that folder.
     @MainActor
     static func chooseFolder() -> URL? {
         let panel = NSOpenPanel()
@@ -320,10 +320,8 @@ enum RecentJournals {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Open Journal"
-        panel.message = "Choose a client or project folder. The journal is kept in a “Journal” folder inside it."
+        panel.message = "Choose the folder to keep the journal in."
         guard panel.runModal() == .OK, let folder = panel.url else { return nil }
-        let root = JournalStore.journalRoot(forChosenFolder: folder)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
+        return folder
     }
 }
