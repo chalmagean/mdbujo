@@ -37,6 +37,19 @@ final class FoldingLayoutDelegate: NSObject, NSLayoutManagerDelegate {
         return .zeroAdvancement
     }
 
+    /// On a paper grid, every line's baseline sits the same distance above the bottom of its
+    /// last row, whatever fonts it holds, so headings and body text share the grid lines.
+    func layoutManager(_ layoutManager: NSLayoutManager,
+                       shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+                       lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+                       baselineOffset: UnsafeMutablePointer<CGFloat>,
+                       in textContainer: NSTextContainer,
+                       forGlyphRange glyphRange: NSRange) -> Bool {
+        guard Paper.grid != nil else { return false }
+        baselineOffset.pointee = lineFragmentRect.pointee.height + Styler.bodyFont.descender.rounded(.down)
+        return true
+    }
+
     private func isFolded(_ storage: NSTextStorage, _ index: Int) -> Bool {
         index < storage.length && storage.attribute(.bujoFolded, at: index, effectiveRange: nil) != nil
     }

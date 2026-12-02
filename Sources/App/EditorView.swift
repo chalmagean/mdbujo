@@ -14,6 +14,7 @@ struct EditorView: NSViewRepresentable {
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(containerSize: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
+        container.lineFragmentPadding = 0   // text starts exactly at the grid's first column
         layoutManager.addTextContainer(container)
 
         let textView = BujoTextView(frame: .zero, textContainer: container)
@@ -65,7 +66,19 @@ struct EditorView: NSViewRepresentable {
         var loadedToken: UUID?
         private var isLoading = false
 
-        init(model: JournalModel) { self.model = model }
+        init(model: JournalModel) {
+            self.model = model
+            super.init()
+            NotificationCenter.default.addObserver(self, selector: #selector(paperChanged),
+                                                   name: .paperChanged, object: nil)
+        }
+
+        /// The background setting changed: re-lay out the text on (or off) the grid.
+        @objc private func paperChanged() {
+            guard let textView, let storage = textView.textStorage else { return }
+            Styler.styleAll(storage)
+            textView.needsDisplay = true
+        }
 
         /// Replaces the editor's contents with the model's current page.
         @MainActor
@@ -337,6 +350,38 @@ final class BujoTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         drawFoldBadges()
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        drawPaper(in: rect)
+    }
+
+    // MARK: - Cursor over bullets
+
+    /// Bullets are clickable (done) and ⌥-clickable (fold): show a pointing hand over them
+    /// instead of the I-beam, or the column-selection crosshair while ⌥ is held.
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        updateBulletCursor()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        super.cursorUpdate(with: event)
+        updateBulletCursor()
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        updateBulletCursor()
+    }
+
+    private func updateBulletCursor() {
+        guard let window else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if visibleRect.contains(point), bulletHit(at: point) != nil {
+            NSCursor.pointingHand.set()
+        }
     }
 
     /// The bullet symbol under `point`, with its line (text only, no line break).
