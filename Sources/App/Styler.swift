@@ -48,6 +48,8 @@ enum Styler {
 
         if let level = headingLevel(line) {
             styleHeading(storage, lineRange: lineRange, level: level)
+        } else if isUnderCalendarDay(storage, lineRange: lineRange, line: line) {
+            styleCalendarContinuation(storage, lineRange: lineRange, line: line)
         } else if let bullet = BulletLine.parse(line) {
             styleBullet(storage, lineRange: lineRange, bullet: bullet)
         } else if let match = calendarDay.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) {
@@ -71,10 +73,54 @@ enum Styler {
         /// Where the entry text starts: after the widest weekday name plus a gutter.
         static let textX = weekdayX
             + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { width($0, weekdayFont) }.max()!
-            + 18
+            + 12
 
         static func width(_ string: String, _ font: NSFont) -> CGFloat {
             NSAttributedString(string: string, attributes: [.font: font]).size().width
+        }
+    }
+
+    /// An indented line belonging to the calendar day above it (more entries for that day).
+    private static func isUnderCalendarDay(_ storage: NSTextStorage, lineRange: NSRange, line: String) -> Bool {
+        guard let first = line.first, first == " " || first == "\t", !isBlank(line) else { return false }
+        let text = storage.string as NSString
+        var location = lineRange.location
+
+        // Walk up past other indented lines to the day line that owns them
+        while location > 0 {
+            let previousRange = text.lineRange(for: NSRange(location: location - 1, length: 0))
+            let previous = text.substring(with: previousRange).trimmingCharacters(in: .newlines)
+            if let first = previous.first, first == " " || first == "\t", !isBlank(previous) {
+                location = previousRange.location
+                continue
+            }
+            return LineEditing.isCalendarLine(previous)
+        }
+        return false
+    }
+
+    /// Places an indented line under a calendar day in that day's text column.
+    private static func styleCalendarContinuation(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
+        if let bullet = BulletLine.parse(line) {
+            styleBullet(storage, lineRange: lineRange, bullet: bullet, bulletX: CalendarColumns.textX)
+            return
+        }
+        // Plain text: the indent takes no room, the paragraph starts at the text column
+        let indentLength = (line.prefix { $0 == " " || $0 == "\t" } as Substring).utf16.count
+        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+        let style = paragraph(headIndent: CalendarColumns.textX).mutableCopy() as! NSMutableParagraphStyle
+        style.firstLineHeadIndent = CalendarColumns.textX
+        style.lineSpacing = 4
+        storage.addAttribute(.paragraphStyle, value: style, range: lineRange)
+    }
+
+    /// Makes leading whitespace take no horizontal space (the paragraph indent positions the line).
+    private static func zeroWidthIndent(_ storage: NSTextStorage, location: Int, length: Int) {
+        let text = storage.string as NSString
+        for offset in 0..<length {
+            let range = NSRange(location: location + offset, length: 1)
+            let width = NSAttributedString(string: text.substring(with: range), attributes: [.font: bodyFont]).size().width
+            storage.addAttributes([.font: bodyFont, .kern: -width], range: range)
         }
     }
 
@@ -142,22 +188,54 @@ enum Styler {
                              range: NSRange(location: lineRange.location, length: level))
     }
 
-    private static func styleBullet(_ storage: NSTextStorage, lineRange: NSRange, bullet: BulletLine) {
+    /// Fixed columns for bullet lines, so symbols of different widths still line up:
+    /// [signifier gutter][indent levels][bullet column][text…]
+    private enum BulletColumns {
+        static let signifierWidth: CGFloat = 16
+        static let levelWidth: CGFloat = 24
+        static let symbolWidth: CGFloat = 22
+
+        static func width(_ string: String, _ font: NSFont) -> CGFloat {
+            NSAttributedString(string: string, attributes: [.font: font]).size().width
+        }
+    }
+
+    /// `bulletX` overrides where the bullet sits (used for entries under a calendar day).
+    private static func styleBullet(_ storage: NSTextStorage, lineRange: NSRange, bullet: BulletLine,
+                                    bulletX overrideX: CGFloat? = nil) {
+        let text = storage.string as NSString
+        let lineEnd = NSMaxRange(lineRange)
         let indentLength = (bullet.indent as NSString).length
         var cursor = lineRange.location + indentLength
 
-        // Signifier
+        // Where this line's bullet sits: past the signifier gutter and its nesting level
+        let bulletX = overrideX ?? BulletColumns.signifierWidth + CGFloat(bullet.level) * BulletColumns.levelWidth
+        let textX = bulletX + BulletColumns.symbolWidth
+
+        // Indent spaces take no room themselves; the paragraph indent places the line instead
+        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+
+        // Signifier, hanging in the gutter left of the bullet
         if let signifier = bullet.signifier {
+            let signifierRange = NSRange(location: cursor, length: 1)
             storage.addAttributes([
                 .font: boldFont,
                 .foregroundColor: signifier == .priority ? NSColor.systemRed : NSColor.systemYellow,
-            ], range: NSRange(location: cursor, length: 1))
+            ], range: signifierRange)
+            let used = BulletColumns.width(text.substring(with: signifierRange), boldFont) + BulletColumns.width(" ", bodyFont)
+            storage.addAttributes([.font: bodyFont, .kern: BulletColumns.signifierWidth - used],
+                                  range: NSRange(location: cursor + 1, length: 1))
             cursor += 2
         }
 
-        // Bullet symbol
+        // Bullet symbol, then a space stretched so the text starts at its column
         let symbolRange = NSRange(location: cursor, length: 1)
         storage.addAttributes([.font: boldFont, .foregroundColor: symbolColor(bullet)], range: symbolRange)
+        let spaceRange = NSRange(location: cursor + 1, length: 1)
+        if NSMaxRange(spaceRange) <= lineEnd {
+            let used = BulletColumns.width(text.substring(with: symbolRange), boldFont) + BulletColumns.width(" ", bodyFont)
+            storage.addAttributes([.font: bodyFont, .kern: BulletColumns.symbolWidth - used], range: spaceRange)
+        }
 
         // Text after the symbol
         let textStart = cursor + 2
@@ -172,10 +250,11 @@ enum Styler {
                                    .foregroundColor: NSColor.tertiaryLabelColor], range: textRange)
         }
 
-        // Wrapped lines align with the text, not the bullet
-        let prefixRange = NSRange(location: lineRange.location, length: min(textStart, NSMaxRange(lineRange)) - lineRange.location)
-        let prefixWidth = storage.attributedSubstring(from: prefixRange).size().width
-        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: prefixWidth), range: lineRange)
+        // First line starts at the gutter (or at the signifier inside it);
+        // wrapped lines align with the text column
+        let style = paragraph(headIndent: textX).mutableCopy() as! NSMutableParagraphStyle
+        style.firstLineHeadIndent = bulletX - (bullet.signifier == nil ? 0 : BulletColumns.signifierWidth)
+        storage.addAttribute(.paragraphStyle, value: style, range: lineRange)
     }
 
     private static func symbolColor(_ bullet: BulletLine) -> NSColor {
