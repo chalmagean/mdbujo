@@ -36,7 +36,7 @@ struct JournalView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 520)
         } detail: {
             EditorView(model: model)
                 .frame(minWidth: 420)
@@ -91,7 +91,6 @@ struct SidebarView: View {
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var deleting: String?
-    @State private var pickedDate = Date()
 
     var body: some View {
         Group {
@@ -233,21 +232,16 @@ struct SidebarView: View {
         .listStyle(.sidebar)
     }
 
-    /// A month calendar for jumping to any day.
+    /// A month calendar for jumping to any day; it fills the sidebar's width.
     private var calendar: some View {
         VStack(spacing: 0) {
             Divider()
-            DatePicker("Go to day", selection: $pickedDate, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .padding(10)
-                .onChange(of: pickedDate) { _, date in
-                    let day = Day(date: date)
-                    if model.page != .daily(day) { model.open(.daily(day)) }
-                }
-                .onChange(of: model.currentDay) { _, day in
-                    if let day, Day(date: pickedDate) != day { pickedDate = day.localDate }
-                }
+            MonthCalendarView(today: model.today,
+                              selected: model.currentDay,
+                              daysWithPages: Set(model.days)) { day in
+                if model.page != .daily(day) { model.open(.daily(day)) }
+            }
+            .padding(12)
         }
         .background(.bar)
     }
