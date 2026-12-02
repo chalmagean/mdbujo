@@ -11,6 +11,10 @@ struct MDBujoApp: App {
         }
         .defaultSize(width: 1100, height: 760)
         .commands { JournalCommands() }
+
+        Settings {
+            SettingsView()
+        }
     }
 }
 
