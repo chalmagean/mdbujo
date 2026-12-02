@@ -5,6 +5,7 @@ enum Styler {
     static let bodySize: CGFloat = 15
     static let bodyFont = NSFont.systemFont(ofSize: bodySize)
     static let boldFont = NSFont.systemFont(ofSize: bodySize, weight: .semibold)
+    static let eventSymbolFont = NSFont.systemFont(ofSize: bodySize - 5, weight: .bold)
     static let monoFont = NSFont.monospacedSystemFont(ofSize: bodySize - 1, weight: .regular)
     static let italicFont: NSFont = {
         let descriptor = bodyFont.fontDescriptor.withSymbolicTraits(.italic)
@@ -230,10 +231,15 @@ enum Styler {
 
         // Bullet symbol, then a space stretched so the text starts at its column
         let symbolRange = NSRange(location: cursor, length: 1)
-        storage.addAttributes([.font: boldFont, .foregroundColor: symbolColor(bullet)], range: symbolRange)
+        let symbolFont = bullet.bullet == .event ? eventSymbolFont : boldFont
+        storage.addAttributes([.font: symbolFont, .foregroundColor: symbolColor(bullet)], range: symbolRange)
+        if bullet.bullet == .event {
+            // The ○ glyph is large; a smaller one, raised to sit on the text's midline
+            storage.addAttribute(.baselineOffset, value: 2, range: symbolRange)
+        }
         let spaceRange = NSRange(location: cursor + 1, length: 1)
         if NSMaxRange(spaceRange) <= lineEnd {
-            let used = BulletColumns.width(text.substring(with: symbolRange), boldFont) + BulletColumns.width(" ", bodyFont)
+            let used = BulletColumns.width(text.substring(with: symbolRange), symbolFont) + BulletColumns.width(" ", bodyFont)
             storage.addAttributes([.font: bodyFont, .kern: BulletColumns.symbolWidth - used], range: spaceRange)
         }
 
