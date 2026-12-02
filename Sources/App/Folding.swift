@@ -37,16 +37,24 @@ final class FoldingLayoutDelegate: NSObject, NSLayoutManagerDelegate {
         return .zeroAdvancement
     }
 
-    /// On a paper grid, every line's baseline sits the same distance above the bottom of its
-    /// last row, whatever fonts it holds, so headings and body text share the grid lines.
+    /// On a paper grid, text is centred vertically in its grid cells: the capital letters of the
+    /// line's largest font sit midway between the row lines (for headings, midway across their rows).
     func layoutManager(_ layoutManager: NSLayoutManager,
                        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
                        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
                        baselineOffset: UnsafeMutablePointer<CGFloat>,
                        in textContainer: NSTextContainer,
                        forGlyphRange glyphRange: NSRange) -> Bool {
-        guard Paper.grid != nil else { return false }
-        baselineOffset.pointee = lineFragmentRect.pointee.height + Styler.bodyFont.descender.rounded(.down)
+        guard Paper.grid != nil, let storage = layoutManager.textStorage else { return false }
+
+        // The tallest capitals on this line decide where its middle is
+        var capHeight = Styler.bodyFont.capHeight
+        let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        storage.enumerateAttribute(.font, in: characters) { value, _, _ in
+            if let font = value as? NSFont { capHeight = max(capHeight, font.capHeight) }
+        }
+
+        baselineOffset.pointee = (lineFragmentRect.pointee.height / 2 + capHeight / 2).rounded()
         return true
     }
 
