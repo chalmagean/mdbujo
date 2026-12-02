@@ -8,6 +8,15 @@ let lineEditingTests: [TestCase] = [
         expectEqual(LineEditing.toggleDone("○ Event"), "○ Event")
         expectEqual(LineEditing.toggleDone("plain"), "plain")
     },
+    TestCase(name: "toggleMigrated flips an open task and migrated, leaves others alone") {
+        expectEqual(LineEditing.toggleMigrated("  • Upload a JPEG"), "  > Upload a JPEG")
+        expectEqual(LineEditing.toggleMigrated("> Upload a JPEG"), "• Upload a JPEG")
+        expectEqual(LineEditing.toggleMigrated("* • Call"), "* > Call")
+        expectEqual(LineEditing.toggleMigrated("× Done"), "× Done")
+        expectEqual(LineEditing.toggleMigrated("• ~~Dropped~~"), "• ~~Dropped~~")
+        expectEqual(LineEditing.toggleMigrated("– Staging Checks"), "– Staging Checks")
+        expectEqual(LineEditing.toggleMigrated("plain"), "plain")
+    },
     TestCase(name: "setBullet adds, changes, and toggles off a bullet") {
         expectEqual(LineEditing.setBullet("  plain text", to: .task), "  • plain text")
         expectEqual(LineEditing.setBullet("• Call", to: .event), "○ Call")

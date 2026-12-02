@@ -407,6 +407,7 @@ final class BujoTextView: NSTextView {
     @objc func bujoMakeTask(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .task) } }
     @objc func bujoMakeEvent(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .event) } }
     @objc func bujoMakeNote(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .note) } }
+    @objc func bujoToggleMigrated(_ sender: Any?) { transformSelectedLines(LineEditing.toggleMigrated) }
     @objc func bujoToggleCancelled(_ sender: Any?) { transformSelectedLines(LineEditing.toggleCancelled) }
     @objc func bujoTogglePriority(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .priority) } }
     @objc func bujoToggleInspiration(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .inspiration) } }
