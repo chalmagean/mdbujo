@@ -97,15 +97,16 @@ private struct DayCell: View {
                     Circle().strokeBorder(Color.accentColor, lineWidth: 1.5)
                 }
                 Text("\(day.day)")
-                    .font(.system(size: max(11, size * 0.38), weight: isToday || isSelected ? .semibold : .regular))
+                    // Grows a little with the cell, but stays at normal text size on wide sidebars
+                    .font(.system(size: min(14, max(11, size * 0.38)), weight: isToday || isSelected ? .semibold : .regular))
                     .monospacedDigit()
                     .foregroundStyle(isSelected ? Color.white : isToday ? Color.accentColor : Color.primary)
                 // Days that already have a page get a dot
                 if hasPage {
                     Circle()
                         .fill(isSelected ? Color.white : Color.secondary)
-                        .frame(width: max(3, size * 0.09), height: max(3, size * 0.09))
-                        .offset(y: size * 0.3)
+                        .frame(width: min(5, max(3, size * 0.09)), height: min(5, max(3, size * 0.09)))
+                        .offset(y: min(14, size * 0.3))
                 }
             }
             .frame(width: size, height: size)
