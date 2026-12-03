@@ -17,7 +17,6 @@ enum Styler {
     static var boldFont: NSFont { fonts.bold }
     static var eventSymbolFont: NSFont { fonts.eventSymbol }
     static var monoFont: NSFont { fonts.mono }
-    static var italicFont: NSFont { fonts.italic }
 
     /// How much larger than standard the text is, for the columns that hold it.
     private static var scale: CGFloat { fonts.size / TextSize.standard }
@@ -37,7 +36,7 @@ enum Styler {
 
     private struct Fonts {
         let size: CGFloat
-        let body, bold, eventSymbol, mono, italic: NSFont
+        let body, bold, eventSymbol, mono: NSFont
         /// The monthly calendar's day numbers and weekdays, and how wide they get.
         let day, weekday: NSFont
         let digitWidth, widestWeekday: CGFloat
@@ -48,11 +47,6 @@ enum Styler {
             bold = NSFont.systemFont(ofSize: size, weight: .semibold)
             eventSymbol = NSFont.systemFont(ofSize: size - 5, weight: .bold)
             mono = NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular)
-            #if os(macOS)
-            italic = NSFont(descriptor: body.fontDescriptor.withSymbolicTraits(.italic), size: size) ?? body
-            #else
-            italic = UIFont.italicSystemFont(ofSize: size)
-            #endif
 
             let weekday = NSFont.systemFont(ofSize: size - 2, weight: .medium)
             self.weekday = weekday
@@ -60,6 +54,17 @@ enum Styler {
             digitWidth = Styler.width("0", day)
             widestWeekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { Styler.width($0, weekday) }.max()!
         }
+    }
+
+    /// The slanted version of a font, keeping its size and weight.
+    private static func italic(_ font: NSFont) -> NSFont {
+        let descriptor = font.fontDescriptor
+        #if os(macOS)
+        return NSFont(descriptor: descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.italic)), size: 0) ?? font
+        #else
+        let slanted = descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.traitItalic))
+        return slanted.map { UIFont(descriptor: $0, size: 0) } ?? font
+        #endif
     }
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
@@ -413,8 +418,6 @@ enum Styler {
 
     /// "06 Sun …" or "6 Sun …": group 1 is the day number, group 2 the weekday.
     private static let calendarDay = try! NSRegularExpression(pattern: "^(\\d{1,2}) (Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b")
-    private static let bold = try! NSRegularExpression(pattern: "\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*")
-    private static let italic = try! NSRegularExpression(pattern: "(?<![*\\w])[*_](?=[^\\s*_])([^*_\\n]+?)(?<=\\S)[*_](?![*\\w])")
     private static let strike = try! NSRegularExpression(pattern: "~~(?=\\S)(.+?)(?<=\\S)~~")
     private static let link = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
     private static let bareURL = try! NSRegularExpression(pattern: "(?<![(\\[])https?://[^\\s)]+")
@@ -442,16 +445,21 @@ enum Styler {
                                  range: NSRange(location: location, length: length))
         }
 
-        each(bold) { _, range in
-            storage.addAttribute(.font, value: boldFont, range: range)
-            marker(range.location, 2)
-            marker(NSMaxRange(range) - 2, 2)
+        func emphasise(_ emphasis: Emphasis, _ font: (NSFont) -> NSFont) {
+            let length = emphasis.marker.utf16.count
+            for span in emphasis.spans(in: line) {
+                let range = NSRange(location: lineRange.location + span.location, length: span.length)
+                storage.enumerateAttribute(.font, in: range) { current, part, _ in
+                    storage.addAttribute(.font, value: font(current as? NSFont ?? bodyFont), range: part)
+                }
+                marker(range.location, length)
+                marker(NSMaxRange(range) - length, length)
+            }
         }
-        each(italic) { _, range in
-            storage.addAttribute(.font, value: italicFont, range: range)
-            marker(range.location, 1)
-            marker(NSMaxRange(range) - 1, 1)
-        }
+        // Headings may be semibold already, so bold has to be heavier there
+        let isHeading = headingLevel(line) != nil
+        emphasise(.bold) { isHeading ? NSFont.systemFont(ofSize: $0.pointSize, weight: .heavy) : boldFont }
+        emphasise(.italic, italic)
         each(strike) { _, range in
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             marker(range.location, 2)

@@ -60,7 +60,7 @@ symbols. `scripts/check-ios.sh` checks that it compiles.
 | Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `           |
 
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
-Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
+Markdown `**bold**` (⌘B), `*italic*` (⌘I), `` `code` ``, `[links](…)` and `#tags` are styled.
 
 ## Code blocks
 
