@@ -100,11 +100,8 @@ enum Styler {
                 if let code {
                     styleCodeLine(storage, lineRange: fullRange, block: blocks[code], x: codeXs[code])
                 } else {
-                    // A line that was code: its line break still has the code's indent
-                    if fullRange.length > 0,
-                       storage.attribute(.bujoCode, at: NSMaxRange(fullRange) - 1, effectiveRange: nil) != nil {
-                        storage.setAttributes(baseAttributes, range: fullRange)
-                    }
+                    // The line break too: it's all a blank line has to set its height
+                    storage.setAttributes(baseAttributes, range: fullRange)
                     styleLine(storage, lineRange: lineRange)
                 }
             }
@@ -131,7 +128,6 @@ enum Styler {
     }
 
     private static func styleLine(_ storage: NSTextStorage, lineRange: NSRange) {
-        storage.setAttributes(baseAttributes, range: lineRange)
         guard lineRange.length > 0 else { return }
         let line = (storage.string as NSString).substring(with: lineRange)
 
