@@ -70,6 +70,14 @@ let storeTests: [TestCase] = [
         expect(store.read(.monthly(YearMonth(year: 2026, month: 12))).hasSuffix("## Tasks\n\n• This month\n"))
         expect(!store.read(.future).contains("This month"))
     },
+    TestCase(name: "a schedule target's page is the day, the month's log once started, or the future log") {
+        let store = JournalStore(root: makeTempDir())
+        store.runMigrations(today: dec2)
+        let jan15 = Day(year: 2027, month: 1, day: 15)
+        expectEqual(store.page(for: .day(jan15)), .daily(jan15))
+        expectEqual(store.page(for: .month(YearMonth(year: 2026, month: 12))), .monthly(YearMonth(year: 2026, month: 12)))
+        expectEqual(store.page(for: .month(YearMonth(year: 2027, month: 2))), .future)
+    },
     TestCase(name: "lists pages, newest days first, collections by name") {
         let store = JournalStore(root: makeTempDir())
         try store.write("x", to: .daily(dec1))
