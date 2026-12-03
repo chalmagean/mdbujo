@@ -110,4 +110,11 @@ let storeTests: [TestCase] = [
         expectEqual(store.read(.daily(dec2)),
                     "# Wednesday, 2 December 2026\n\n• Buy milk\n– a note\n○ 18:00 Gym\n")
     },
+    TestCase(name: "every kind of page has something to start with") {
+        let today = Day(year: 2026, month: 12, day: 2)
+        expectEqual(Templates.page(.daily(today), today: today), Templates.daily(today))
+        expectEqual(Templates.page(.monthly(today.yearMonth), today: today), Templates.monthly(today.yearMonth))
+        expectEqual(Templates.page(.future, today: today), Templates.future(startingAfter: today.yearMonth))
+        expectEqual(Templates.page(.collection("Ideas"), today: today), "# Ideas\n\n")
+    },
 ]

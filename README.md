@@ -37,6 +37,13 @@ Keep the journal's folder in iCloud Drive to share it between devices. Changes m
 devices are merged line by line; when both changed the same line, both versions are kept. A page
 iCloud hasn't downloaded yet can't be edited until it has.
 
+## iPhone
+
+Put `DEVELOPMENT_TEAM = your team ID` in a file called `Signing.local.xcconfig` (git ignores it), then open
+`MDBujo.xcodeproj` in Xcode and run it on your iPhone. Then pick the journal's folder in iCloud Drive. Pages are edited in
+place like on the Mac: tap a task's bullet to tick it off, and use the bar above the keyboard for other
+symbols. `scripts/check-ios.sh` checks that it compiles.
+
 ## Symbols
 
 | Type        | Write                         | Shortcut               | Type `x ` to get |

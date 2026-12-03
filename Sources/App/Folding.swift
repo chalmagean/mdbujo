@@ -1,13 +1,10 @@
 import AppKit
 
-/// Folding hides the lines nested under an item. It only changes the view: the folded
-/// characters get a `.bujoFolded` attribute, and the layout manager draws them as nothing.
-///
-/// A fold covers the parent's line break through the end of its last nested line, so the
-/// parent's text stays visible and the line break after the last nested line still ends it.
-extension NSAttributedString.Key {
-    static let bujoFolded = NSAttributedString.Key("bujoFolded")
-}
+// Folding hides the lines nested under an item. It only changes the view: the folded
+// characters get a `.bujoFolded` attribute, and the layout manager draws them as nothing.
+//
+// A fold covers the parent's line break through the end of its last nested line, so the
+// parent's text stays visible and the line break after the last nested line still ends it.
 
 /// Leaves out the backgrounds of folded text, like inline code's: with no glyphs of its own to
 /// sit behind, AppKit would paint them over the last visible letter.

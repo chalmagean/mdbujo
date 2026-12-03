@@ -1,0 +1,290 @@
+import SwiftUI
+import UIKit
+
+/// The page, edited in place: plain text with live BuJo styling, like on the Mac.
+struct PageEditor: UIViewRepresentable {
+    @ObservedObject var journal: PhoneJournal
+
+    func makeCoordinator() -> PageEditorController { PageEditorController(journal: journal) }
+    func makeUIView(context: Context) -> PageTextView { context.coordinator.textView }
+    func updateUIView(_ textView: PageTextView, context: Context) { context.coordinator.loadIfNeeded() }
+}
+
+/// Draws the panels behind code blocks.
+private final class PageLayoutManager: NSLayoutManager {
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        if let container = textContainers.first {
+            GitHubColors.background.setFill()
+            for panel in codePanels(in: container) {
+                UIBezierPath(roundedRect: panel.offsetBy(dx: origin.x, dy: origin.y), cornerRadius: 6).fill()
+            }
+        }
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+}
+
+final class PageTextView: UITextView {
+    private var lastHeight: CGFloat = 0
+
+    static func make() -> PageTextView {
+        // The shared styling needs TextKit 1, so its parts are put together by hand
+        let storage = NSTextStorage()
+        let layoutManager = PageLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        container.lineFragmentPadding = 0
+        layoutManager.addTextContainer(container)
+
+        let textView = PageTextView(frame: .zero, textContainer: container)
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 40, right: 16)
+        textView.backgroundColor = Theme.current.background
+        textView.linkTextAttributes = [.foregroundColor: Theme.current.link]
+        textView.typingAttributes = Styler.baseAttributes
+        textView.alwaysBounceVertical = true
+        textView.keyboardDismissMode = .interactive
+        // These would change the Markdown as it's typed
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
+        textView.smartInsertDeleteType = .no
+        return textView
+    }
+
+    /// When the keyboard takes part of the page, the caret stays in view.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.height < lastHeight, isFirstResponder {
+            DispatchQueue.main.async { self.scrollRangeToVisible(self.selectedRange) }
+        }
+        lastHeight = bounds.height
+    }
+}
+
+@MainActor
+final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+    let textView = PageTextView.make()
+    private let journal: PhoneJournal
+    private var loadedToken: UUID?
+    /// The text as last styled, to tell what an edit changed.
+    private var styledText = ""
+    private var isApplyingEdit = false
+
+    init(journal: PhoneJournal) {
+        self.journal = journal
+        super.init()
+        textView.delegate = self
+        textView.inputAccessoryView = makeKeyboardBar()
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.delegate = self
+        textView.addGestureRecognizer(tap)
+
+        journal.replaceEditorText = { [weak self] in self?.replaceText() }
+        loadIfNeeded()
+    }
+
+    // MARK: - Showing the page
+
+    func loadIfNeeded() {
+        guard loadedToken != journal.loadToken else { return }
+        showText()
+        textView.selectedRange = NSRange(location: textView.textStorage.length, length: 0)
+        textView.setContentOffset(.zero, animated: false)
+    }
+
+    /// Shows changes made on another device, leaving the caret and scrolling alone.
+    private func replaceText() {
+        let old = textView.textStorage.string
+        let selection = textView.selectedRange
+        let scrolled = textView.contentOffset
+        showText()
+
+        let start = LineMerge.position(selection.location, from: old, to: journal.text)
+        let end = LineMerge.position(NSMaxRange(selection), from: old, to: journal.text)
+        textView.selectedRange = NSRange(location: start, length: max(0, end - start))
+        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        textView.setContentOffset(scrolled, animated: false)
+    }
+
+    private func showText() {
+        loadedToken = journal.loadToken
+        styledText = journal.text
+        let storage = textView.textStorage
+        storage.setAttributedString(NSAttributedString(string: journal.text, attributes: Styler.baseAttributes))
+        Styler.styleAll(storage)
+        textView.undoManager?.removeAllActions()
+    }
+
+    // MARK: - Typing
+
+    func textView(_ textView: UITextView, shouldChangeTextInRanges ranges: [NSValue], replacementText typed: String) -> Bool {
+        guard !isApplyingEdit, textView.markedTextRange == nil, ranges.count == 1, let range = ranges.first?.rangeValue
+        else { return true }
+        let text = textView.textStorage.string
+
+        let edit: PageEditing.Edit?
+        switch typed {
+        case "\n" where range.length == 0: edit = PageEditing.newline(in: text, at: range.location)
+        case " " where range.length == 0: edit = PageEditing.space(in: text, at: range.location)
+        case "" where textView.selectedRange.length == 0: edit = PageEditing.backspace(in: text, at: NSMaxRange(range))
+        case _ where typed.count > 1 && !PageEditing.isCode(at: range.location, in: text):
+            // Pasted Markdown checkboxes arrive as bullets
+            let converted = LineEditing.convertingMarkdownTasks(typed)
+            edit = converted == typed ? nil : PageEditing.Edit(range, converted)
+        default: edit = nil
+        }
+        guard let edit else { return true }
+        apply(edit)
+        return false
+    }
+
+    func textViewDidChange(_ textView: UITextView) { textChanged() }
+
+    /// New text is styled once it's in; until then it must not take on a bullet's or code's look.
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        textView.typingAttributes = Styler.baseAttributes
+    }
+
+    /// Makes an edit the way typing would, so it can be undone.
+    private func apply(_ edit: PageEditing.Edit) {
+        guard let start = textView.position(from: textView.beginningOfDocument, offset: edit.range.location),
+              let end = textView.position(from: start, offset: edit.range.length),
+              let range = textView.textRange(from: start, to: end) else { return }
+        isApplyingEdit = true
+        textView.replace(range, withText: edit.text)
+        isApplyingEdit = false
+        textView.selectedRange = edit.selection
+        textChanged()   // the text view only reports what's typed
+        if textView.isFirstResponder { textView.scrollRangeToVisible(edit.selection) }
+    }
+
+    private func textChanged() {
+        let storage = textView.textStorage
+        let text = storage.string
+        guard text != styledText else { return }
+        // Text still being composed keeps the keyboard's own marking; it's styled once it's done
+        if textView.markedTextRange == nil {
+            restyle(storage, text)
+            styledText = text
+        }
+        journal.textDidChange(text)
+    }
+
+    private func restyle(_ storage: NSTextStorage, _ text: String) {
+        let changed = PageEditing.changedRange(from: styledText, to: text)
+        // A fence turns the lines after it into code, or back
+        guard CodeBlocks.fences(in: text) == CodeBlocks.fences(in: styledText) else { return Styler.styleAll(storage) }
+        storage.beginEditing()
+        Styler.style(storage, in: changed)
+        // In code, a quote or comment can run on through its block
+        for block in CodeBlocks.find(in: text) where NSLocationInRange(changed.location, block.range) {
+            Styler.style(storage, in: block.range)
+        }
+        storage.endEditing()
+    }
+
+    // MARK: - Tapping bullets and links
+
+    private enum Target {
+        case bullet(Int)
+        case link(URL)
+    }
+
+    /// What's under a tap, other than text to put the caret in.
+    private func target(at point: CGPoint) -> Target? {
+        let storage = textView.textStorage
+        let layoutManager = textView.layoutManager
+        let container = textView.textContainer
+        guard storage.length > 0 else { return nil }
+
+        let point = CGPoint(x: point.x - textView.textContainerInset.left, y: point.y - textView.textContainerInset.top)
+        let glyph = layoutManager.glyphIndex(for: point, in: container)
+        let row = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        guard row.minY <= point.y, point.y < row.maxY else { return nil }
+        let index = layoutManager.characterIndexForGlyph(at: glyph)
+
+        if let hit = PageEditing.bullet(onLineAt: index, in: storage.string), [.task, .done, .waiting].contains(hit.bullet) {
+            let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: hit.index, length: 1), actualCharacterRange: nil)
+            // Bullets are small: a finger may land beside one
+            let symbol = layoutManager.boundingRect(forGlyphRange: glyphs, in: container).insetBy(dx: -12, dy: -4)
+            if symbol.contains(point) { return .bullet(hit.index) }
+        }
+
+        let character = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+        if character.contains(point), let url = storage.attribute(.link, at: index, effectiveRange: nil) as? URL,
+           url.scheme != Styler.personScheme {
+            return .link(url)
+        }
+        return nil
+    }
+
+    /// Taps on anything else go to the text view, to place the caret.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        target(at: touch.location(in: textView)) != nil
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        otherGestureRecognizer is UITapGestureRecognizer
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        switch target(at: tap.location(in: textView)) {
+        case .bullet(let index):
+            let caret = textView.selectedRange
+            let line = NSRange(location: index, length: 0)
+            guard let edit = PageEditing.transformLines(of: textView.textStorage.string, selection: line, LineEditing.toggleDone)
+            else { return }
+            // Ticking a task off leaves the caret where it was: the line's length doesn't change
+            apply(PageEditing.Edit(edit.range, edit.text, selection: caret))
+        case .link(let url) where url.scheme == Styler.scheduleTargetScheme:
+            if let target = ScheduleTarget(label: url.path) { journal.open(target) }
+        case .link(let url):
+            UIApplication.shared.open(url)
+        case nil:
+            break
+        }
+    }
+
+    // MARK: - Keyboard bar
+
+    private func transform(includingCode: Bool = false, _ change: (String) -> String) {
+        let edit = PageEditing.transformLines(of: textView.textStorage.string, selection: textView.selectedRange,
+                                              includingCode: includingCode, change)
+        if let edit { apply(edit) }
+    }
+
+    /// The Mac's Entry menu, above the keyboard.
+    private func makeKeyboardBar() -> UIToolbar {
+        func action(_ title: String, image: String? = nil, includingCode: Bool = false,
+                    _ change: @escaping (String) -> String) -> UIAction {
+            UIAction(title: title, image: image.flatMap { UIImage(systemName: $0) }) { [weak self] _ in
+                self?.transform(includingCode: includingCode, change)
+            }
+        }
+        func button(_ symbol: Bullet, _ name: String) -> UIBarButtonItem {
+            let item = UIBarButtonItem(primaryAction: action(String(symbol.symbol)) { LineEditing.setBullet($0, to: symbol) })
+            item.accessibilityLabel = name
+            return item
+        }
+        let more = UIMenu(children: [
+            action("Done", LineEditing.toggleDone),
+            action("Migrated", LineEditing.toggleMigrated),
+            action("Cancelled", LineEditing.toggleCancelled),
+            action("Priority") { LineEditing.toggleSignifier($0, .priority) },
+            action("Inspiration") { LineEditing.toggleSignifier($0, .inspiration) },
+        ])
+        let outdent = UIBarButtonItem(primaryAction: action("Outdent", image: "decrease.indent", includingCode: true, LineEditing.outdent))
+        let indent = UIBarButtonItem(primaryAction: action("Indent", image: "increase.indent", includingCode: true, LineEditing.indent))
+        let moreButton = UIBarButtonItem(title: "More", image: UIImage(systemName: "ellipsis"), primaryAction: nil, menu: more)
+        let hide = UIBarButtonItem(primaryAction: UIAction(title: "Hide Keyboard", image: UIImage(systemName: "keyboard.chevron.compact.down")) {
+            [weak self] _ in self?.textView.resignFirstResponder()
+        })
+
+        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        bar.items = [button(.task, "Task"), button(.event, "Event"), button(.note, "Note"), button(.waiting, "Waiting"),
+                     outdent, indent, moreButton, .flexibleSpace(), hide]
+        bar.sizeToFit()
+        return bar
+    }
+}

@@ -62,6 +62,8 @@ final class JournalModel: ObservableObject {
     /// next update would let a keystroke in between bring the old text back.
     var replaceEditorText: (() -> Void)?
     private var savedModificationDate: Date?
+    /// The journal's files when the sidebar's lists were last read.
+    private var listedFingerprint: [String: Date] = [:]
     /// Who the page mentioned when last loaded or saved, to tell when the people list needs a rescan.
     private var savedMentions: Set<String> = []
     /// The page's waiting entries when last loaded or saved, to tell when the waiting list needs a rescan.
@@ -160,7 +162,8 @@ final class JournalModel: ObservableObject {
         // Before reading, so a change made meanwhile is noticed later
         savedModificationDate = store.modificationDate(of: page)
         do {
-            text = try store.contents(of: page) ?? template(for: page)
+            // A new page is only saved once the user types
+            text = try store.contents(of: page) ?? Templates.page(page, today: today)
             isUnavailable = false
         } catch {
             text = ""
@@ -178,16 +181,6 @@ final class JournalModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, self.isUnavailable, self.page == wanted else { return }
             self.load(wanted, revealing: self.lineToReveal)
-        }
-    }
-
-    /// What an unwritten page starts with. It is only saved once the user types.
-    private func template(for page: Page) -> String {
-        switch page {
-        case .daily(let day): return Templates.daily(day)
-        case .monthly(let month): return Templates.monthly(month)
-        case .future: return Templates.future(startingAfter: today.yearMonth)
-        case .collection(let name): return "# \(name)\n\n"
         }
     }
 
@@ -250,6 +243,8 @@ final class JournalModel: ObservableObject {
         if store.mergeCopies() || store.isAwaitingDownloads {
             store.runMigrations(today: now)
             refreshLists()
+        } else if store.fingerprint() != listedFingerprint {
+            refreshLists()
         }
         reloadIfChangedOnDisk()
     }
@@ -265,6 +260,7 @@ final class JournalModel: ObservableObject {
 
     func refreshLists() {
         store.isAwaitingDownloads = false   // set again if any page still is
+        listedFingerprint = store.fingerprint()
         days = store.dailyDays()
         months = store.months()
         collections = store.collections()

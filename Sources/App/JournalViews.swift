@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// One window: either a journal, or the welcome screen to pick one.

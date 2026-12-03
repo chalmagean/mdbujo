@@ -1,12 +1,16 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 /// A colour theme for the page, chosen in Settings. "System" follows macOS light/dark;
 /// every other theme has fixed colours and sets the app's appearance to match its background.
 struct Theme: Identifiable {
     let id: String
     let name: String
-    /// The app appearance this theme forces (nil: follow the system).
-    let appearance: NSAppearance.Name?
+    /// Whether this theme is dark (nil: follow the system).
+    let isDark: Bool?
 
     let background: NSColor
     let text: NSColor
@@ -47,23 +51,36 @@ struct Theme: Identifiable {
         all.first { $0.id == id } ?? system
     }
 
+    #if os(macOS)
     /// Puts the current theme's appearance on the whole app, so the sidebar matches the page.
     static func applyAppearance() {
-        NSApp.appearance = current.appearance.map { NSAppearance(named: $0) } ?? nil
+        NSApp.appearance = current.isDark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
     }
+    #endif
 
     // MARK: - The themes
 
     static let all: [Theme] = [system, paper, linen, graphite, midnight, solarizedLight, solarizedDark, nord]
 
+    #if os(macOS)
     static let system = Theme(
-        id: "system", name: "System", appearance: nil,
+        id: "system", name: "System", isDark: nil,
         background: .textBackgroundColor, text: .labelColor,
         secondaryText: .secondaryLabelColor, faintText: .tertiaryLabelColor,
         heading: .labelColor, link: .linkColor, selection: .selectedTextBackgroundColor,
         done: .systemGreen, migrated: .systemBlue, event: .systemOrange,
         priority: .systemRed, inspiration: .systemYellow, tag: .systemPurple, weekend: .systemOrange,
         sidebar: .windowBackgroundColor, accent: .controlAccentColor, onAccent: .white)
+    #else
+    static let system = Theme(
+        id: "system", name: "System", isDark: nil,
+        background: .systemBackground, text: .label,
+        secondaryText: .secondaryLabel, faintText: .tertiaryLabel,
+        heading: .label, link: .link, selection: .tintColor.withAlphaComponent(0.3),
+        done: .systemGreen, migrated: .systemBlue, event: .systemOrange,
+        priority: .systemRed, inspiration: .systemYellow, tag: .systemPurple, weekend: .systemOrange,
+        sidebar: .secondarySystemBackground, accent: .tintColor, onAccent: .white)
+    #endif
 
     static let paper = fixed(
         id: "paper", name: "Paper", dark: false,
@@ -121,7 +138,7 @@ struct Theme: Identifiable {
             ? backgroundColor.blended(withFraction: 0.22, of: .black)!
             : backgroundColor.blended(withFraction: 0.05, of: textColor)!
         return Theme(
-            id: id, name: name, appearance: dark ? .darkAqua : .aqua,
+            id: id, name: name, isDark: dark,
             background: NSColor(hex: background), text: textColor,
             secondaryText: textColor.withAlphaComponent(0.65), faintText: textColor.withAlphaComponent(0.38),
             heading: NSColor(hex: heading), link: NSColor(hex: link), selection: NSColor(hex: selection),
@@ -172,7 +189,8 @@ enum HeadingSettings {
     static func weightKey(_ level: Int) -> String { "headings.h\(level).weight" }
 
     static func defaultSize(_ level: Int) -> Double {
-        [20, 17, 15][min(level, 3) - 1]
+        // In proportion to the text: 20, 17 and 15 on the Mac
+        [5, 2, 0][min(level, 3) - 1] + Double(Styler.bodySize)
     }
 
     static func defaultWeight(_ level: Int) -> HeadingWeight {
