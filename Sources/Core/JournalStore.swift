@@ -314,6 +314,39 @@ final class JournalStore {
         return dates
     }
 
+    /// Everything a sidebar lists.
+    struct Index: Equatable {
+        var days: [Day] = []
+        var months: [YearMonth] = []
+        var collections: [String] = []
+        /// Open tasks on today's page, in this month's log, and left on earlier days.
+        var todayTasks = 0
+        var monthTasks = 0
+        var openTasks: [Day: Int] = [:]
+
+        fileprivate var today: Day?
+        fileprivate var fingerprint: [String: Date] = [:]
+        fileprivate var isIncomplete = false
+    }
+
+    /// Reads the index, or returns `last` if nothing in the journal has changed since.
+    func index(today: Day, unlessSameAs last: Index?) -> Index {
+        let fingerprint = fingerprint()
+        if let last, last.today == today, last.fingerprint == fingerprint, !last.isIncomplete { return last }
+
+        let wasAwaitingDownloads = isAwaitingDownloads
+        isAwaitingDownloads = false
+        var index = Index(days: dailyDays(), months: months(), collections: collections(),
+                          todayTasks: Migration.openTaskCount(in: read(.daily(today))),
+                          monthTasks: Migration.openTaskCount(in: read(.monthly(today.yearMonth)), underHeading: "## Tasks"),
+                          openTasks: openTaskCounts(before: today))
+        index.today = today
+        index.fingerprint = fingerprint
+        index.isIncomplete = isAwaitingDownloads
+        isAwaitingDownloads = isAwaitingDownloads || wasAwaitingDownloads
+        return index
+    }
+
     // MARK: - Migration
 
     /// Brings the journal up to date for `today`: creates today's page, this month's log and

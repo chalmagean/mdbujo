@@ -176,8 +176,41 @@ let syncTests: [TestCase] = [
     },
     TestCase(name: "a page outside iCloud isn't reported as uploaded") {
         let store = JournalStore(root: makeTempDir())
-        expectEqual(SyncStatus.upload(of: store.url(for: .daily(dec2))), "not saved yet")
+        expectEqual(SyncStatus.upload(of: store.url(for: .daily(dec2))), .notSaved)
         try store.write("x", to: .daily(dec2))
-        expectEqual(SyncStatus.upload(of: store.url(for: .daily(dec2))), "not synced by iCloud")
+        expectEqual(SyncStatus.upload(of: store.url(for: .daily(dec2))), .notInICloud)
+    },
+    TestCase(name: "the index lists the journal's pages and open tasks") {
+        let store = JournalStore(root: makeTempDir())
+        let dec1 = Day(year: 2026, month: 12, day: 1)
+        try store.write("• left\n", to: .daily(dec1))
+        try store.write("• one\n• two\n× done\n", to: .daily(dec2))
+        try store.write("# December 2026\n\n## Tasks\n\n• goal\n", to: .monthly(december))
+        try store.write("x", to: .collection("Ideas"))
+
+        let index = store.index(today: dec2, unlessSameAs: nil)
+        expectEqual(index.days, [dec2, dec1])
+        expectEqual(index.months, [december])
+        expectEqual(index.collections, ["Ideas"])
+        expectEqual(index.todayTasks, 2)
+        expectEqual(index.monthTasks, 1)
+        expectEqual(index.openTasks, [dec1: 1])
+    },
+    TestCase(name: "the index is read again when a page changes, the day does, or a download was missing") {
+        let cloud = FakeCloud()
+        let store = JournalStore(root: makeTempDir(), cloud: cloud)
+        try store.write("• one\n", to: .daily(dec2))
+        cloud.undownloaded = ["2026-12-02.md"]
+        let missing = store.index(today: dec2, unlessSameAs: nil)
+        expectEqual(missing.todayTasks, 0)
+
+        cloud.undownloaded = []
+        let downloaded = store.index(today: dec2, unlessSameAs: missing)
+        expectEqual(downloaded.todayTasks, 1)
+        expectEqual(store.index(today: dec2, unlessSameAs: downloaded), downloaded)
+        expectEqual(store.index(today: dec2.adding(days: 1), unlessSameAs: downloaded).openTasks, [dec2: 1])
+
+        try store.write("• one\n", to: .collection("New"))
+        expectEqual(store.index(today: dec2, unlessSameAs: downloaded).collections, ["New"])
     },
 ]

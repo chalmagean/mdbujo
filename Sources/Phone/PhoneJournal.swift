@@ -7,28 +7,23 @@ import UIKit
 final class PhoneJournal: ObservableObject {
     enum Status { case loading, ready, unavailable }
 
-    struct Pages: Equatable {
-        var days: [Day] = []
-        var months: [YearMonth] = []
-        var collections: [String] = []
-        var hasFutureLog = false
-        /// Whether the current page has reached iCloud.
-        var upload = ""
-    }
-
     let name: String
     let location: String
     @Published private(set) var today = Day.today()
     @Published private(set) var page = Page.daily(Day.today())
     /// Unavailable: the page exists but can't be read, e.g. because iCloud hasn't downloaded it yet.
     @Published private(set) var status = Status.loading
-    @Published private(set) var pages = Pages()
+    /// What the sidebar lists.
+    @Published private(set) var index = JournalStore.Index()
+    /// Whether the current page has reached iCloud.
+    @Published private(set) var upload = SyncStatus.Upload.notSaved
     @Published var errorMessage: String?
 
     /// Changes whenever the editor must show another page.
     @Published private(set) var loadToken = UUID()
     /// Shows `text` in the editor right away, keeping the caret where it is.
     var replaceEditorText: (() -> Void)?
+    var hideKeyboard: (() -> Void)?
 
     /// The page's text; kept un-published so typing doesn't re-render SwiftUI.
     private(set) var text = ""
@@ -91,24 +86,29 @@ final class PhoneJournal: ObservableObject {
     private struct Reading {
         /// nil if the page couldn't be read.
         let text: String?
-        let pages: Pages
+        let index: JournalStore.Index
+        let upload: SyncStatus.Upload
     }
 
     private func read(_ page: Page) async -> Reading {
-        let today = today
+        let (today, lastIndex) = (today, index)
         let reading = try? await onDisk { store in
             store.mergeCopies()
             _ = try? store.mergeConflicts(in: page)
             return Reading(text: try? store.contents(of: page) ?? Templates.page(page, today: today),
-                           pages: Pages(days: store.dailyDays(), months: store.months(),
-                                        collections: store.collections(), hasFutureLog: store.exists(.future),
-                                        upload: SyncStatus.upload(of: store.url(for: page))))
+                           index: store.index(today: today, unlessSameAs: lastIndex),
+                           upload: SyncStatus.upload(of: store.url(for: page)))
         }
-        return reading ?? Reading(text: nil, pages: pages)
+        return reading ?? Reading(text: nil, index: index, upload: upload)
+    }
+
+    private func showStatus(_ reading: Reading) {
+        if index != reading.index { index = reading.index }
+        if upload != reading.upload { upload = reading.upload }
     }
 
     private func show(_ reading: Reading) {
-        if pages != reading.pages { pages = reading.pages }
+        showStatus(reading)
         text = reading.text ?? ""
         savedText = text
         status = reading.text == nil ? .unavailable : .ready
@@ -136,7 +136,7 @@ final class PhoneJournal: ObservableObject {
                 replaceEditorText?()
             }
         }
-        if pages != reading.pages { pages = reading.pages }
+        if page == self.page { showStatus(reading) }
         await migrateIfNeeded()
     }
 
