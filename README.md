@@ -67,4 +67,5 @@ Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are st
 | Any day | the calendar in the sidebar |
 | Anything in the journal | the sidebar search |
 
-**Quick capture:** ⌃⌥B from any app adds an entry to today's page of the journal you used last.
+**Quick capture:** ⌃⌥B from any app adds an entry to today's page. It goes to the journal window you
+used last; pick another from the journal menu under the field, or with ⌘1–⌘9.

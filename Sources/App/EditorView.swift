@@ -150,12 +150,6 @@ final class BujoTextView: NSTextView {
         }
     }
 
-    /// The journal being typed in becomes the target for quick capture.
-    override func becomeFirstResponder() -> Bool {
-        if let root = model?.store.root { RecentJournals.add(root) }
-        return super.becomeFirstResponder()
-    }
-
     /// Keeps a comfortable reading width on wide windows.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
