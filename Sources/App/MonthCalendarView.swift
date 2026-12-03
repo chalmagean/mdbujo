@@ -89,35 +89,39 @@ private struct DayCell: View {
     let hasOpenTasks: Bool
 
     @State private var isHovered = false
+    @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
 
     var body: some View {
+        let theme = Theme.named(themeID)
+        let accent = Color(theme.accent)
+        let onAccent = Color(theme.onAccent)
         GeometryReader { geometry in
             let size = min(geometry.size.width, geometry.size.height)
             ZStack {
                 // Open day: filled; hover: faint
                 Circle()
-                    .fill(isSelected ? Color.accentColor : Color.primary.opacity(isHovered ? 0.08 : 0))
+                    .fill(isSelected ? AnyShapeStyle(accent) : AnyShapeStyle(.primary.opacity(isHovered ? 0.08 : 0)))
                 // Today: a ring
                 if isToday && !isSelected {
-                    Circle().strokeBorder(Color.accentColor, lineWidth: 1.5)
+                    Circle().strokeBorder(accent, lineWidth: 1.5)
                 }
                 Text("\(day.day)")
                     // Grows a little with the cell, but stays at normal text size on wide sidebars
                     .font(.system(size: min(14, max(11, size * 0.38)), weight: isToday || isSelected ? .semibold : .regular))
                     .monospacedDigit()
-                    .foregroundStyle(isSelected ? Color.white : isToday ? Color.accentColor : Color.primary)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(onAccent) : isToday ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
                 let mark = min(5, max(3, size * 0.09))
                 if hasOpenTasks {
                     // Tasks left to migrate: a red pill
                     Capsule()
-                        .fill(Color.red)
-                        .overlay(Capsule().strokeBorder(Color.white, lineWidth: isSelected ? 1 : 0))
+                        .fill(Color(theme.priority))
+                        .overlay(Capsule().strokeBorder(onAccent, lineWidth: isSelected ? 1 : 0))
                         .frame(width: mark * 3, height: mark + 1)
                         .offset(y: min(14, size * 0.3))
                 } else if hasPage {
                     // Days that already have a page get a dot
                     Circle()
-                        .fill(isSelected ? Color.white : Color.secondary)
+                        .fill(isSelected ? AnyShapeStyle(onAccent) : AnyShapeStyle(.secondary))
                         .frame(width: mark, height: mark)
                         .offset(y: min(14, size * 0.3))
                 }

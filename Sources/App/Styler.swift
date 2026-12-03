@@ -14,7 +14,7 @@ enum Styler {
     }()
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
-        [.font: bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph()]
+        [.font: bodyFont, .foregroundColor: Theme.current.text, .paragraphStyle: paragraph()]
     }
 
     /// A paragraph style. On a grid, lines are exactly `rows` grid rows tall with no extra spacing,
@@ -89,8 +89,8 @@ enum Styler {
     }
 
     private static func styleHeading(_ storage: NSTextStorage, lineRange: NSRange, level: Int) {
-        let sizes: [CGFloat] = [20, 17, 15, 15, 15, 15]
-        let font = NSFont.systemFont(ofSize: sizes[level - 1], weight: level <= 2 ? .semibold : .medium)
+        let font = HeadingSettings.font(level: level)
+        let theme = Theme.current
 
         // On a grid, a heading takes as many whole rows as it needs
         var rows = 1
@@ -99,9 +99,10 @@ enum Styler {
         }
         storage.addAttributes([
             .font: font,
+            .foregroundColor: theme.heading,
             .paragraphStyle: paragraph(spacingBefore: level == 1 ? 4 : 12, rows: rows),
         ], range: lineRange)
-        storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor,
+        storage.addAttribute(.foregroundColor, value: theme.faintText,
                              range: NSRange(location: lineRange.location, length: level))
     }
 
@@ -148,7 +149,7 @@ enum Styler {
             let signifierRange = NSRange(location: cursor, length: 1)
             storage.addAttributes([
                 .font: boldFont,
-                .foregroundColor: signifier == .priority ? NSColor.systemRed : NSColor.systemYellow,
+                .foregroundColor: signifier == .priority ? Theme.current.priority : Theme.current.inspiration,
             ], range: signifierRange)
             let signifierWidth = width(text.substring(with: signifierRange), boldFont)
             lineStart = bulletX - BulletColumns.signifierWidth
@@ -174,11 +175,11 @@ enum Styler {
         let textStart = cursor + 2
         let textRange = NSRange(location: textStart, length: max(0, NSMaxRange(lineRange) - textStart))
         if bullet.bullet.isClosedTask || bullet.isCancelled {
-            storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: textRange)
+            storage.addAttribute(.foregroundColor, value: Theme.current.secondaryText, range: textRange)
         }
         if bullet.isCancelled {
             storage.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                                   .foregroundColor: NSColor.tertiaryLabelColor], range: textRange)
+                                   .foregroundColor: Theme.current.faintText], range: textRange)
         }
 
         // Wrapped lines align with the text column
@@ -187,13 +188,14 @@ enum Styler {
     }
 
     private static func symbolColor(_ bullet: BulletLine) -> NSColor {
-        if bullet.isCancelled { return .tertiaryLabelColor }
+        let theme = Theme.current
+        if bullet.isCancelled { return theme.faintText }
         switch bullet.bullet {
-        case .task: return .labelColor
-        case .done: return .systemGreen
-        case .migrated, .scheduled: return .systemBlue
-        case .event: return .systemOrange
-        case .note: return .secondaryLabelColor
+        case .task: return theme.text
+        case .done: return theme.done
+        case .migrated, .scheduled: return theme.migrated
+        case .event: return theme.event
+        case .note: return theme.secondaryText
         }
     }
 
@@ -276,7 +278,7 @@ enum Styler {
         let weekdayRange = NSRange(location: start + match.range(at: 2).location, length: match.range(at: 2).length)
         let dayText = text.substring(with: dayRange)
         let weekday = text.substring(with: weekdayRange)
-        let accent: NSColor = weekday == "Sat" || weekday == "Sun" ? .systemOrange : .secondaryLabelColor
+        let accent = weekday == "Sat" || weekday == "Sun" ? Theme.current.weekend : Theme.current.secondaryText
 
         // Day number, right-aligned in a two-digit column
         storage.addAttributes([.font: CalendarColumns.dayFont, .foregroundColor: accent], range: dayRange)
@@ -331,8 +333,9 @@ enum Styler {
                 apply(match, NSRange(location: lineRange.location + match.range.location, length: match.range.length))
             }
         }
+        let theme = Theme.current
         func marker(_ location: Int, _ length: Int) {
-            storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor,
+            storage.addAttribute(.foregroundColor, value: theme.faintText,
                                  range: NSRange(location: location, length: length))
         }
 
@@ -353,11 +356,11 @@ enum Styler {
         }
         each(code) { _, range in
             storage.addAttributes([.font: monoFont,
-                                   .backgroundColor: NSColor.quaternaryLabelColor.withAlphaComponent(0.15)], range: range)
+                                   .backgroundColor: theme.text.withAlphaComponent(0.07)], range: range)
         }
         each(link) { match, range in
             let urlString = (line as NSString).substring(with: match.range(at: 2))
-            storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: range)
+            storage.addAttribute(.foregroundColor, value: theme.faintText, range: range)
             let textRange = NSRange(location: lineRange.location + match.range(at: 1).location, length: match.range(at: 1).length)
             if let url = URL(string: urlString) {
                 storage.addAttribute(.link, value: url, range: textRange)
@@ -369,10 +372,10 @@ enum Styler {
             }
         }
         each(tag) { _, range in
-            storage.addAttributes([.foregroundColor: NSColor.systemPurple, .font: boldFont], range: range)
+            storage.addAttributes([.foregroundColor: theme.tag, .font: boldFont], range: range)
         }
         each(migratedTarget) { _, range in
-            storage.addAttribute(.foregroundColor, value: NSColor.systemBlue.withAlphaComponent(0.8), range: range)
+            storage.addAttribute(.foregroundColor, value: theme.migrated.withAlphaComponent(0.8), range: range)
         }
     }
 }

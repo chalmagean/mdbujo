@@ -15,6 +15,7 @@ struct JournalWindow: View {
                 WelcomeView { root in path = root.path }
             }
         }
+        .themedWindow()
         .onAppear {
             // The first window of a launch reopens the last journal
             if path == nil, !JournalWindow.didAutoOpen, let last = RecentJournals.mostRecent {
@@ -28,6 +29,7 @@ struct JournalWindow: View {
 struct JournalView: View {
     @StateObject private var model: JournalModel
     @Environment(\.controlActiveState) private var controlActiveState
+    @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
     private let ticker = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     init(root: URL) {
@@ -35,14 +37,20 @@ struct JournalView: View {
     }
 
     var body: some View {
+        let theme = Theme.named(themeID)
         NavigationSplitView {
             SidebarView(model: model)
+                .themed(.sidebar)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 520)
         } detail: {
             EditorView(model: model)
                 .frame(minWidth: 420)
                 .toolbar { toolbar }
         }
+        .tint(Color(theme.accent))
+        // The window behind the toolbar and around the columns takes the page colour
+        .containerBackground(theme.isSystem ? AnyShapeStyle(.windowBackground) : AnyShapeStyle(Color(theme.background)),
+                             for: .window)
         .navigationTitle(model.name)
         .navigationSubtitle(model.page.title)
         .focusedSceneObject(model)
@@ -96,6 +104,7 @@ struct SidebarView: View {
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var deleting: String?
+    @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
 
     var body: some View {
         Group {
@@ -259,13 +268,20 @@ struct SidebarView: View {
             }
             .padding(12)
         }
-        .background(.bar)
+        .background(calendarBackground)
+    }
+
+    /// The bar material under System; the sidebar colour under any other theme.
+    private var calendarBackground: AnyShapeStyle {
+        let theme = Theme.named(themeID)
+        return theme.isSystem ? AnyShapeStyle(.bar) : AnyShapeStyle(Color(theme.sidebar))
     }
 }
 
 /// A red count of tasks still to migrate.
 struct OpenTasksPill: View {
     let count: Int
+    @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
 
     var body: some View {
         Text("\(count)")
@@ -274,7 +290,7 @@ struct OpenTasksPill: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .background(Capsule().fill(Color.red))
+            .background(Capsule().fill(Color(Theme.named(themeID).priority)))
             .help(count == 1 ? "1 task to migrate" : "\(count) tasks to migrate")
     }
 }
@@ -340,7 +356,8 @@ struct WelcomeView: View {
             }
         }
         .padding(40)
-        .frame(minWidth: 560, minHeight: 460)
+        .frame(minWidth: 560, maxWidth: .infinity, minHeight: 460, maxHeight: .infinity)
+        .themed()
     }
 }
 
@@ -392,6 +409,7 @@ struct ScheduleSheet: View {
         }
         .padding(20)
         .frame(width: 340)
+        .themed()
         .onAppear { month = upcomingMonths.dropFirst().first }
     }
 

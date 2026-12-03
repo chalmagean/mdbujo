@@ -41,38 +41,6 @@ enum Paper {
     }
 }
 
-extension Notification.Name {
-    /// Posted when the paper settings change, so editors restyle and redraw.
-    static let paperChanged = Notification.Name("MDBujoPaperChanged")
-}
-
-struct SettingsView: View {
-    @AppStorage(Paper.styleKey) private var style = PaperStyle.plain.rawValue
-    @AppStorage(Paper.sizeKey) private var size = Paper.defaultSize
-
-    var body: some View {
-        Form {
-            Picker("Background", selection: $style) {
-                ForEach(PaperStyle.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            Picker("Grid size", selection: $size) {
-                Text("Small").tag(20.0)
-                Text("Medium").tag(24.0)
-                Text("Large").tag(28.0)
-            }
-            .disabled(style == PaperStyle.plain.rawValue)
-            Text("With a grid, every line and column snaps to it, like writing in a dotted notebook.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .formStyle(.grouped)
-        .frame(width: 400)
-        .onChange(of: style) { NotificationCenter.default.post(name: .paperChanged, object: nil) }
-        .onChange(of: size) { NotificationCenter.default.post(name: .paperChanged, object: nil) }
-    }
-}
-
 extension BujoTextView {
     /// Draws the grid behind the text, lined up with the text's baselines and columns.
     func drawPaper(in rect: NSRect) {
@@ -94,7 +62,7 @@ extension BujoTextView {
             return
         case .dots:
             // Very faint: the grid is a guide, not content
-            NSColor.labelColor.withAlphaComponent(0.13).setFill()
+            Theme.current.text.withAlphaComponent(0.13).setFill()
             let radius: CGFloat = 0.9
             for row in firstRow...lastRow {
                 for column in firstColumn...lastColumn {
@@ -104,7 +72,7 @@ extension BujoTextView {
                 }
             }
         case .squares, .lines:
-            NSColor.labelColor.withAlphaComponent(0.06).setFill()
+            Theme.current.text.withAlphaComponent(0.06).setFill()
             for row in firstRow...lastRow {
                 let y = originY + CGFloat(row) * grid
                 NSRect(x: rect.minX, y: y, width: rect.width, height: hairline).fill()

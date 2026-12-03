@@ -32,9 +32,6 @@ struct EditorView: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
         textView.drawsBackground = true
-        textView.backgroundColor = .textBackgroundColor
-        textView.typingAttributes = Styler.baseAttributes
-        textView.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
         textView.delegate = context.coordinator
         storage.delegate = context.coordinator
         textView.model = model
@@ -45,9 +42,9 @@ struct EditorView: NSViewRepresentable {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
-        scrollView.backgroundColor = .textBackgroundColor
 
         context.coordinator.textView = textView
+        context.coordinator.applyTheme()
         context.coordinator.load()
         DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
         return scrollView
@@ -69,15 +66,28 @@ struct EditorView: NSViewRepresentable {
         init(model: JournalModel) {
             self.model = model
             super.init()
-            NotificationCenter.default.addObserver(self, selector: #selector(paperChanged),
-                                                   name: .paperChanged, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(appearanceSettingsChanged),
+                                                   name: .appearanceSettingsChanged, object: nil)
         }
 
-        /// The background setting changed: re-lay out the text on (or off) the grid.
-        @objc private func paperChanged() {
+        /// Paper, theme or headings changed: recolour, then re-lay out the text (on or off the grid).
+        @objc private func appearanceSettingsChanged() {
             guard let textView, let storage = textView.textStorage else { return }
+            applyTheme()
             Styler.styleAll(storage)
             textView.needsDisplay = true
+        }
+
+        /// Puts the current theme's page colours on the editor (the text itself is coloured by `Styler`).
+        func applyTheme() {
+            guard let textView else { return }
+            let theme = Theme.current
+            textView.backgroundColor = theme.background
+            textView.enclosingScrollView?.backgroundColor = theme.background
+            textView.insertionPointColor = theme.text
+            textView.selectedTextAttributes = [.backgroundColor: theme.selection]
+            textView.linkTextAttributes = [.foregroundColor: theme.link, .cursor: NSCursor.pointingHand]
+            textView.typingAttributes = Styler.baseAttributes
         }
 
         /// Replaces the editor's contents with the model's current page.
