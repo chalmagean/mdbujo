@@ -134,12 +134,20 @@ struct EditorView: NSViewRepresentable {
                 ?? newSelectedCharRange
         }
 
-        /// A scheduled task's "→ 2027-01-15" opens that page; other links open as usual.
+        /// A scheduled task's "→ 2027-01-15" opens that page, an @mention lists the lines that
+        /// mention the person; other links open as usual.
         @MainActor
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-            guard let url = link as? URL, url.scheme == Styler.scheduleTargetScheme,
-                  let target = ScheduleTarget(label: url.path) else { return false }
-            model.open(target)
+            guard let url = link as? URL else { return false }
+            switch url.scheme {
+            case Styler.scheduleTargetScheme:
+                guard let target = ScheduleTarget(label: url.path) else { return false }
+                model.open(target)
+            case Styler.personScheme:
+                model.showMentions(of: url.path)
+            default:
+                return false
+            }
             return true
         }
 

@@ -172,6 +172,26 @@ struct SidebarView: View {
                 Text("Collections")
             }
 
+            if !model.people.isEmpty {
+                Section("People") {
+                    ForEach(model.people, id: \.self) { person in
+                        Button { model.showMentions(of: person.name) } label: {
+                            HStack {
+                                Label(person.name, systemImage: "person")
+                                Spacer()
+                                Text("\(person.pageCount)")
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(person.pageCount == 1 ? "Mentioned on 1 page" : "Mentioned on \(person.pageCount) pages")
+                    }
+                }
+            }
+
             Section("Daily Log") {
                 ForEach(groupedDays, id: \.month) { group in
                     DisclosureGroup {
@@ -236,24 +256,54 @@ struct SidebarView: View {
             if model.searchResults.isEmpty {
                 Text("No matches").foregroundStyle(.secondary)
             }
-            ForEach(model.searchResults, id: \.self) { hit in
-                Button {
-                    model.open(hit.page, revealing: hit.lineIndex)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(hit.line.trimmingCharacters(in: .whitespaces))
-                            .lineLimit(2)
-                        Text(hit.page.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            if model.searchedPerson != nil {
+                // Mentions of a person: one section per page that mentions them
+                ForEach(hitsByPage, id: \.page) { group in
+                    Section(group.page.title) {
+                        ForEach(group.hits, id: \.self) { hit in
+                            hitButton(hit, showsPage: false)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+            } else {
+                ForEach(model.searchResults, id: \.self) { hit in
+                    hitButton(hit, showsPage: true)
+                }
             }
         }
         .listStyle(.sidebar)
+    }
+
+    /// Search results grouped by page, pages in search order.
+    private var hitsByPage: [(page: Page, hits: [SearchHit])] {
+        var groups: [(page: Page, hits: [SearchHit])] = []
+        for hit in model.searchResults {
+            if groups.last?.page == hit.page {
+                groups[groups.count - 1].hits.append(hit)
+            } else {
+                groups.append((page: hit.page, hits: [hit]))
+            }
+        }
+        return groups
+    }
+
+    private func hitButton(_ hit: SearchHit, showsPage: Bool) -> some View {
+        Button {
+            model.open(hit.page, revealing: hit.lineIndex)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hit.line.trimmingCharacters(in: .whitespaces))
+                    .lineLimit(2)
+                if showsPage {
+                    Text(hit.page.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// A month calendar for jumping to any day; it fills the sidebar's width.

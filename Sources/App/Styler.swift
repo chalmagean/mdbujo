@@ -326,6 +326,8 @@ enum Styler {
     private static let tag = try! NSRegularExpression(pattern: "(?<=^|\\s)#[\\p{L}][\\p{L}\\p{N}_-]*")
     /// Links on a scheduled task's target ("→ 2027-01-15") use this scheme; the editor opens the page.
     static let scheduleTargetScheme = "mdbujo-target"
+    /// Links on an @mention use this scheme; the editor shows the lines that mention the person.
+    static let personScheme = "mdbujo-person"
 
     private static func styleInline(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
         let local = NSRange(location: 0, length: (line as NSString).length)
@@ -374,6 +376,15 @@ enum Styler {
         }
         each(tag) { _, range in
             storage.addAttributes([.foregroundColor: theme.tag, .font: boldFont], range: range)
+        }
+        each(Mentions.regex) { match, range in
+            var components = URLComponents()
+            components.scheme = personScheme
+            components.path = (line as NSString).substring(with: match.range(at: 1))
+            storage.addAttribute(.font, value: boldFont, range: range)
+            if let url = components.url {
+                storage.addAttribute(.link, value: url, range: range)
+            }
         }
         if let pointed = ScheduleTarget.pointed(in: line) {
             let range = NSRange(location: lineRange.location + pointed.range.location, length: pointed.range.length)

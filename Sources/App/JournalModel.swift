@@ -22,6 +22,8 @@ final class JournalModel: ObservableObject {
     @Published private(set) var collections: [String] = []
     /// Past days with open tasks still to migrate, and how many.
     @Published private(set) var openTaskCounts: [Day: Int] = [:]
+    /// Everyone mentioned with @Name in the journal.
+    @Published private(set) var people: [Person] = []
     @Published var searchText = "" { didSet { runSearch() } }
     @Published private(set) var searchResults: [SearchHit] = []
     @Published var pendingSchedule: PendingSchedule?
@@ -37,6 +39,8 @@ final class JournalModel: ObservableObject {
     private(set) var text = ""
     private var isDirty = false
     private var savedModificationDate: Date?
+    /// Who the page mentioned when last loaded or saved, to tell when the people list needs a rescan.
+    private var savedMentions: Set<String> = []
     private var saveWork: DispatchWorkItem?
 
     /// Open journals by root path, so quick capture and app quit can reach them.
@@ -105,6 +109,7 @@ final class JournalModel: ObservableObject {
         text = store.exists(target) ? store.read(target) : template(for: target)
         isDirty = false
         savedModificationDate = store.modificationDate(of: target)
+        savedMentions = mentionKeys(in: text)
         lineToReveal = line
         loadToken = UUID()
     }
@@ -145,6 +150,7 @@ final class JournalModel: ObservableObject {
             savedModificationDate = store.modificationDate(of: page)
             refreshListsIfNeeded()
             updateOpenTaskCount()
+            updatePeopleIfMentionsChanged()
         } catch {
             errorMessage = "Couldn't save \(page.title): \(error.localizedDescription)"
         }
@@ -182,6 +188,19 @@ final class JournalModel: ObservableObject {
         months = store.months()
         collections = store.collections()
         openTaskCounts = store.openTaskCounts(before: today)
+        people = store.people()
+    }
+
+    /// Rescans the journal for people only when the saved page gained or lost a mention.
+    private func updatePeopleIfMentionsChanged() {
+        let mentions = mentionKeys(in: text)
+        guard mentions != savedMentions else { return }
+        savedMentions = mentions
+        people = store.people()
+    }
+
+    private func mentionKeys(in text: String) -> Set<String> {
+        Set(Mentions.names(in: text).map(Mentions.key))
     }
 
     /// Keeps the current page's count in step with what was just saved, without rescanning every day.
@@ -293,6 +312,14 @@ final class JournalModel: ObservableObject {
     }
 
     // MARK: - Search
+
+    /// Lists the lines that mention a person, in the sidebar.
+    func showMentions(of name: String) {
+        searchText = "@" + name
+    }
+
+    /// The person the sidebar is filtered to, when the search is just "@Name".
+    var searchedPerson: String? { Mentions.person(inQuery: searchText) }
 
     private func runSearch() {
         flush()

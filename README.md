@@ -47,6 +47,13 @@ Acme Corp/
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
 
+## People
+
+Write `@Mike` to mention someone (one word: `@Mike_Smith` or `@Mike-Smith` for full names; case
+doesn't matter). Everyone mentioned is listed under **People** in the sidebar, with the number of
+pages they're on. Click a name there, or an `@mention` on the page, or search `@Mike`, to see every
+line that mentions them, grouped by page.
+
 ## Look
 
 **Settings** (⌘,) has three tabs:
