@@ -101,6 +101,9 @@ struct JournalCommands: Commands {
             entry("Priority  *", #selector(BujoTextView.bujoTogglePriority(_:)), "1", [.command, .option])
             entry("Inspiration  !", #selector(BujoTextView.bujoToggleInspiration(_:)), "2", [.command, .option])
             Divider()
+            entry("Bold", #selector(BujoTextView.bujoToggleBold(_:)), "b")
+            entry("Italic", #selector(BujoTextView.bujoToggleItalic(_:)), "i")
+            Divider()
             entry("Indent", #selector(BujoTextView.bujoIndent(_:)), "]")
             entry("Outdent", #selector(BujoTextView.bujoOutdent(_:)), "[")
         }

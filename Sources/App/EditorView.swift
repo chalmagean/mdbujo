@@ -676,6 +676,17 @@ final class BujoTextView: NSTextView {
     @objc func bujoIndent(_ sender: Any?) { transformSelectedLines(includingCode: true, LineEditing.indent) }
     @objc func bujoOutdent(_ sender: Any?) { transformSelectedLines(includingCode: true, LineEditing.outdent) }
 
+    @objc func bujoToggleBold(_ sender: Any?) { toggle(.bold) }
+    @objc func bujoToggleItalic(_ sender: Any?) { toggle(.italic) }
+
+    private func toggle(_ emphasis: Emphasis) {
+        guard !hasMarkedText(),
+              let edit = PageEditing.toggle(emphasis, in: string, selection: selectedRange()) else { return }
+        // Stepping out of emphasised text only moves the caret
+        let changesText = edit.range.length > 0 || !edit.text.isEmpty
+        if !changesText || replace(edit.range, with: edit.text) { setSelectedRange(edit.selection) }
+    }
+
     /// Schedules the open tasks on the selected lines to a future day or month.
     @objc func bujoSchedule(_ sender: Any?) {
         var block = nsString.lineRange(for: selectedRange())
