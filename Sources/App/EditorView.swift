@@ -542,7 +542,7 @@ final class BujoTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
-        // An empty bullet or a level of indent goes in one press
+        // An empty bullet or a Tab's spaces go in one press
         let selection = selectedRange()
         if selection.length == 0, !hasMarkedText(),
            let edit = PageEditing.backspace(in: string, at: selection.location) {
