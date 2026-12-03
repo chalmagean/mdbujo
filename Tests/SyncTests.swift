@@ -186,7 +186,7 @@ let syncTests: [TestCase] = [
         try store.write("• left\n", to: .daily(dec1))
         try store.write("• one\n• two\n× done\n", to: .daily(dec2))
         try store.write("# December 2026\n\n## Tasks\n\n• goal\n", to: .monthly(december))
-        try store.write("x", to: .collection("Ideas"))
+        try store.write("~ Reply from @Ana", to: .collection("Ideas"))
 
         let index = store.index(today: dec2, unlessSameAs: nil)
         expectEqual(index.days, [dec2, dec1])
@@ -195,6 +195,8 @@ let syncTests: [TestCase] = [
         expectEqual(index.todayTasks, 2)
         expectEqual(index.monthTasks, 1)
         expectEqual(index.openTasks, [dec1: 1])
+        expectEqual(index.people, [Person(name: "Ana", pageCount: 1)])
+        expectEqual(index.waiting, 1)
     },
     TestCase(name: "the index is read again when a page changes, the day does, or a download was missing") {
         let cloud = FakeCloud()

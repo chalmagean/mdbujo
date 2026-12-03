@@ -111,6 +111,15 @@ final class PageTextView: UITextView {
         return caret
     }
 
+    /// The character under `point`, or the nearest one on the same row.
+    func character(at point: CGPoint) -> Int? {
+        guard textStorage.length > 0 else { return nil }
+        let point = CGPoint(x: point.x - textContainerInset.left, y: point.y - textContainerInset.top)
+        let glyph = layoutManager.glyphIndex(for: point, in: textContainer)
+        let row = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        return row.minY <= point.y && point.y < row.maxY ? layoutManager.characterIndexForGlyph(at: glyph) : nil
+    }
+
     /// When the keyboard takes part of the page, the caret stays in view.
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -160,6 +169,28 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
         showText()
         textView.selectedRange = NSRange(location: textView.textStorage.length, length: 0)
         textView.setContentOffset(.zero, animated: false)
+        if let line = journal.lineToReveal { reveal(line: line) }
+        journal.lineToReveal = nil
+    }
+
+    /// Scrolls to a line and highlights it for a moment.
+    private func reveal(line: Int) {
+        let storage = textView.textStorage
+        let lines = storage.string.components(separatedBy: "\n")
+        guard lines.indices.contains(line) else { return }
+        let start = lines.prefix(line).reduce(0) { $0 + $1.utf16.count + 1 }
+        let range = NSRange(location: start, length: lines[line].utf16.count)
+        textView.selectedRange = NSRange(location: NSMaxRange(range), length: 0)
+        storage.addAttribute(.backgroundColor, value: Theme.current.selection, range: range)
+
+        // Once the page has its size
+        DispatchQueue.main.async { [textView] in
+            textView.layoutManager.ensureLayout(for: textView.textContainer)
+            textView.scrollRangeToVisible(range)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [textView] in
+            if textView.markedTextRange == nil { Styler.styleAll(textView.textStorage) }
+        }
     }
 
     /// Shows changes made on another device, leaving the caret and scrolling alone.
@@ -265,13 +296,9 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
         let storage = textView.textStorage
         let layoutManager = textView.layoutManager
         let container = textView.textContainer
-        guard storage.length > 0 else { return nil }
-
+        guard let index = textView.character(at: point) else { return nil }
+        let glyph = layoutManager.glyphIndexForCharacter(at: index)
         let point = CGPoint(x: point.x - textView.textContainerInset.left, y: point.y - textView.textContainerInset.top)
-        let glyph = layoutManager.glyphIndex(for: point, in: container)
-        let row = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        guard row.minY <= point.y, point.y < row.maxY else { return nil }
-        let index = layoutManager.characterIndexForGlyph(at: glyph)
 
         if let hit = PageEditing.bullet(onLineAt: index, in: storage.string), [.task, .done, .waiting].contains(hit.bullet) {
             let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: hit.index, length: 1), actualCharacterRange: nil)
@@ -281,8 +308,7 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
         }
 
         let character = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
-        if character.contains(point), let url = storage.attribute(.link, at: index, effectiveRange: nil) as? URL,
-           url.scheme != Styler.personScheme {
+        if character.contains(point), let url = storage.attribute(.link, at: index, effectiveRange: nil) as? URL {
             return .link(url)
         }
         return nil
@@ -295,8 +321,12 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        otherGestureRecognizer is UITapGestureRecognizer
+        // Placing the caret isn't a UITapGestureRecognizer, so anything but scrolling waits
+        !(otherGestureRecognizer is UIPanGestureRecognizer)
     }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         switch target(at: tap.location(in: textView)) {
@@ -308,7 +338,9 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
             // Ticking a task off leaves the caret where it was: the line's length doesn't change
             apply(PageEditing.Edit(edit.range, edit.text, selection: caret))
         case .link(let url) where url.scheme == Styler.scheduleTargetScheme:
-            if let target = ScheduleTarget(label: url.path) { journal.open(target) }
+            if let target = ScheduleTarget(label: Styler.target(of: url)) { journal.open(target) }
+        case .link(let url) where url.scheme == Styler.personScheme:
+            journal.listing = .search(Mentions.written(Styler.target(of: url)))
         case .link(let url):
             UIApplication.shared.open(url)
         case nil:

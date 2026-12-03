@@ -159,10 +159,10 @@ struct EditorView: NSViewRepresentable {
             guard let url = link as? URL else { return false }
             switch url.scheme {
             case Styler.scheduleTargetScheme:
-                guard let target = ScheduleTarget(label: url.path) else { return false }
+                guard let target = ScheduleTarget(label: Styler.target(of: url)) else { return false }
                 model.open(target)
             case Styler.personScheme:
-                model.showMentions(of: url.path)
+                model.showMentions(of: Styler.target(of: url))
             default:
                 return false
             }

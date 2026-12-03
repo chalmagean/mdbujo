@@ -6,6 +6,8 @@ import UIKit
 @MainActor
 final class PhoneJournal: ObservableObject {
     enum Status { case loading, ready, unavailable }
+    /// Lines from across the journal, shown over the page. Searching for "@Name" lists a person's mentions.
+    enum Listing: Hashable { case search(String), waiting }
 
     let name: String
     let location: String
@@ -17,6 +19,7 @@ final class PhoneJournal: ObservableObject {
     @Published private(set) var index = JournalStore.Index()
     /// Whether the current page has reached iCloud.
     @Published private(set) var upload = SyncStatus.Upload.notSaved
+    @Published var listing: Listing?
     @Published var errorMessage: String?
 
     /// Changes whenever the editor must show another page.
@@ -24,6 +27,8 @@ final class PhoneJournal: ObservableObject {
     /// Shows `text` in the editor right away, keeping the caret where it is.
     var replaceEditorText: (() -> Void)?
     var hideKeyboard: (() -> Void)?
+    /// A line the editor should bring into view when it shows the page.
+    var lineToReveal: Int?
 
     /// The page's text; kept un-published so typing doesn't re-render SwiftUI.
     private(set) var text = ""
@@ -59,6 +64,25 @@ final class PhoneJournal: ObservableObject {
         Task { await load(target) }
     }
 
+    /// Opens a listed line where it was written.
+    func open(_ hit: SearchHit) {
+        Task {
+            await load(hit.page, revealing: hit.lineIndex)
+            listing = nil
+        }
+    }
+
+    /// The listing written out as a page.
+    func contents(of listing: Listing) async -> ListingPage? {
+        await save()
+        return try? await onDisk { store in
+            switch listing {
+            case .search(let query): return ListingPage.search(query, hits: store.search(query))
+            case .waiting: return ListingPage.waiting(store.waiting())
+            }
+        }
+    }
+
     /// Follows a scheduled task to the page it was sent to.
     func open(_ target: ScheduleTarget) {
         Task {
@@ -71,13 +95,14 @@ final class PhoneJournal: ObservableObject {
     }
 
     /// Leaves the current page only once it's saved.
-    private func load(_ target: Page) async {
+    private func load(_ target: Page, revealing line: Int? = nil) async {
         saveFailed = false   // say so if it fails again: the page won't change
         let reading = await read(target)
         while isDirty {
             guard await save() else { return }
         }
         page = target
+        lineToReveal = line
         show(reading)
     }
 

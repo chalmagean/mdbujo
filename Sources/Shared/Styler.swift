@@ -401,6 +401,11 @@ enum Styler {
     /// Links on an @mention use this scheme; the editor shows the lines that mention the person.
     static let personScheme = "mdbujo-person"
 
+    /// The name or date one of these links holds. On the iPhone, `URL.path` is empty for them.
+    static func target(of link: URL) -> String {
+        URLComponents(url: link, resolvingAgainstBaseURL: false)?.path ?? ""
+    }
+
     private static func styleInline(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
         let local = NSRange(location: 0, length: (line as NSString).length)
         func each(_ regex: NSRegularExpression, _ apply: (NSTextCheckingResult, NSRange) -> Void) {
