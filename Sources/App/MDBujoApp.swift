@@ -96,6 +96,7 @@ struct JournalCommands: Commands {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Theme.applyAppearance()
         QuickCapture.shared.registerHotKey()
     }
 

@@ -135,6 +135,7 @@ private struct QuickCaptureView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .themed()
         // Focus on the next run loop pass: on appear the panel isn't key yet, so focus would be dropped
         .onAppear { DispatchQueue.main.async { focused = true } }
     }

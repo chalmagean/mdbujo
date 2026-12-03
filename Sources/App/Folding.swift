@@ -140,7 +140,7 @@ extension BujoTextView {
         guard let storage = textStorage, let layoutManager, let textContainer else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: Styler.bodySize - 3, weight: .semibold),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: Theme.current.secondaryText,
         ]
         storage.enumerateAttribute(.bujoFolded, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard value != nil, range.location > 0 else { return }
@@ -155,7 +155,7 @@ extension BujoTextView {
             let pill = NSRect(x: rect.maxX + textContainerOrigin.x + 8,
                               y: rect.midY + textContainerOrigin.y - size.height / 2 - 1,
                               width: size.width + 12, height: size.height + 2)
-            NSColor.quaternaryLabelColor.withAlphaComponent(0.25).setFill()
+            Theme.current.text.withAlphaComponent(0.08).setFill()
             NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
             badge.draw(at: NSPoint(x: pill.minX + 6, y: pill.minY + 1))
         }

@@ -47,6 +47,15 @@ Acme Corp/
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
 
+## Look
+
+**Settings** (⌘,) has three tabs:
+
+- **Theme:** System (follows macOS light/dark), Paper, Linen, Graphite, Midnight, Solarized Light,
+  Solarized Dark or Nord. A theme colours the whole window: page, sidebar, calendar and title bar.
+- **Headings:** size and weight for `#`, `##` and `###` (deeper headings follow `###`).
+- **Paper:** plain, dot grid, square grid or ruled lines. With a grid, lines and columns snap to it.
+
 ## Migration
 
 - **Every day:** a fresh page for today is created. Open tasks on earlier days stay where they are;
