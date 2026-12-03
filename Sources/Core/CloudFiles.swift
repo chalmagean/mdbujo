@@ -25,11 +25,34 @@ struct ICloudFiles: CloudFiles {
     }
 
     func startDownload(_ url: URL) {
-        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        do {
+            try FileManager.default.startDownloadingUbiquitousItem(at: url)
+        } catch {
+            // Reading a file through a coordinator downloads it too, but waits for it
+            CoordinatedDownloads.start(url)
+        }
+    }
+
+    /// Waits for iCloud's current list of what's in these folders. Returns false if it can't be had.
+    func updateListing(of folders: [URL]) -> Bool {
+        folders.allSatisfy { folder in
+            guard FileManager.default.fileExists(atPath: folder.path) else { return true }
+            var error: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &error) { _ in }
+            return error == nil
+        }
+    }
+
+    private func isSynced(_ url: URL) -> Bool {
+        #if os(macOS)
+        return FileManager.default.isUbiquitousItem(at: url)
+        #else
+        return true   // a folder picked on iPhone belongs to iCloud Drive or another file provider
+        #endif
     }
 
     func conflictVersions(of url: URL) -> [ConflictVersion] {
-        guard FileManager.default.isUbiquitousItem(at: url) else { return [] }
+        guard isSynced(url) else { return [] }
         return (NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? []).map { version in
             ConflictVersion(read: { try String(contentsOf: version.url, encoding: .utf8) }, resolve: {
                 version.isResolved = true
@@ -40,7 +63,7 @@ struct ICloudFiles: CloudFiles {
 
     func coordinateWrite(at url: URL, _ body: (URL) throws -> Void) throws {
         // The file itself may not exist yet, so ask about its folder
-        guard FileManager.default.isUbiquitousItem(at: url.deletingLastPathComponent()) else { return try body(url) }
+        guard isSynced(url.deletingLastPathComponent()) else { return try body(url) }
 
         var coordinationError: NSError?
         var bodyError: Error?
@@ -48,6 +71,21 @@ struct ICloudFiles: CloudFiles {
             do { try body(url) } catch { bodyError = error }
         }
         if let error = coordinationError ?? bodyError { throw error }
+    }
+}
+
+/// Downloads files by reading them, each only once at a time.
+private enum CoordinatedDownloads {
+    private static let queue = DispatchQueue(label: "app.mdbujo.downloads")
+    private static let lock = NSLock()
+    private static var pending: Set<URL> = []
+
+    static func start(_ url: URL) {
+        guard lock.withLock({ pending.insert(url).inserted }) else { return }
+        queue.async {
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { _ in }
+            lock.withLock { _ = pending.remove(url) }
+        }
     }
 }
 

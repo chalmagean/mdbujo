@@ -140,6 +140,16 @@ struct YearMonth: Hashable, Comparable {
 
 /// Starting content for each kind of generated page.
 enum Templates {
+    /// What an unwritten page starts with.
+    static func page(_ page: Page, today: Day) -> String {
+        switch page {
+        case .daily(let day): return daily(day)
+        case .monthly(let month): return monthly(month)
+        case .future: return future(startingAfter: today.yearMonth)
+        case .collection(let name): return "# \(name)\n\n"
+        }
+    }
+
     static func daily(_ day: Day) -> String {
         "# \(day.title)\n\n"
     }

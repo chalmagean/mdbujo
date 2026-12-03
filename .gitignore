@@ -12,3 +12,9 @@ build/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Xcode per-user state
+xcuserdata/
+
+# Your own signing settings
+Signing.local.xcconfig

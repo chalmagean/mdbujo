@@ -16,6 +16,7 @@ swiftc -swift-version 5 -O \
   -module-name MDBujo \
   -parse-as-library \
   "$ROOT"/Sources/Core/*.swift \
+  "$ROOT"/Sources/Shared/*.swift \
   "$ROOT"/Sources/App/*.swift \
   -o "$BUILD/MDBujo"
 

@@ -1,16 +1,33 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
+
+extension NSAttributedString.Key {
+    /// Marks text hidden by a fold.
+    static let bujoFolded = NSAttributedString.Key("bujoFolded")
+}
 
 /// Live styling of BuJo Markdown: the text stays plain, attributes make it readable.
 /// With a paper grid on (see `Paper`), every line height and column snaps to the grid.
 enum Styler {
+    #if os(macOS)
     static let bodySize: CGFloat = 15
+    #else
+    static let bodySize: CGFloat = 17
+    #endif
     static let bodyFont = NSFont.systemFont(ofSize: bodySize)
     static let boldFont = NSFont.systemFont(ofSize: bodySize, weight: .semibold)
     static let eventSymbolFont = NSFont.systemFont(ofSize: bodySize - 5, weight: .bold)
     static let monoFont = NSFont.monospacedSystemFont(ofSize: bodySize - 1, weight: .regular)
     static let italicFont: NSFont = {
+        #if os(macOS)
         let descriptor = bodyFont.fontDescriptor.withSymbolicTraits(.italic)
         return NSFont(descriptor: descriptor, size: bodySize) ?? bodyFont
+        #else
+        return UIFont.italicSystemFont(ofSize: bodySize)
+        #endif
     }()
 
     static var baseAttributes: [NSAttributedString.Key: Any] {

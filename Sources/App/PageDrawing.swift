@@ -1,46 +1,6 @@
 import AppKit
-import SwiftUI
 
-/// The page background, chosen in Settings. With any grid, text snaps to it:
-/// every line is one grid row tall and columns fall on grid lines.
-enum PaperStyle: String, CaseIterable, Identifiable {
-    case plain, dots, squares, lines
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .plain: return "Plain"
-        case .dots: return "Dot grid"
-        case .squares: return "Square grid"
-        case .lines: return "Ruled lines"
-        }
-    }
-}
-
-enum Paper {
-    static let styleKey = "paper.style"
-    static let sizeKey = "paper.size"
-    static let defaultSize: Double = 24
-
-    static var style: PaperStyle {
-        PaperStyle(rawValue: UserDefaults.standard.string(forKey: styleKey) ?? "") ?? .plain
-    }
-
-    /// The grid pitch text snaps to, or nil on plain paper.
-    static var grid: CGFloat? {
-        guard style != .plain else { return nil }
-        let size = UserDefaults.standard.double(forKey: sizeKey)
-        return CGFloat(size > 0 ? size : defaultSize)
-    }
-
-    /// Rounds a width up to whole grid cells (unchanged without a grid).
-    static func snap(_ width: CGFloat) -> CGFloat {
-        guard let grid else { return width }
-        return (width / grid).rounded(.up) * grid
-    }
-}
-
+/// What's drawn behind the text: the paper's grid and the panels behind code.
 extension BujoTextView {
     /// Draws the grid behind the text, lined up with the text's baselines and columns.
     func drawPaper(in rect: NSRect) {
@@ -83,6 +43,24 @@ extension BujoTextView {
                     NSRect(x: x, y: rect.minY, width: hairline, height: rect.height).fill()
                 }
             }
+        }
+    }
+}
+
+extension BujoTextView {
+    /// The code block containing `location`, fences included.
+    func codeBlock(at location: Int) -> CodeBlock? {
+        CodeBlocks.find(in: string).first { $0.range.location <= location && location <= NSMaxRange($0.range) }
+    }
+
+    /// The rounded panel behind each code block.
+    func drawCodePanels(in rect: NSRect) {
+        guard let layoutManager, let textContainer else { return }
+        GitHubColors.background.setFill()
+        for panel in layoutManager.codePanels(in: textContainer) {
+            let panel = panel.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+            guard panel.intersects(rect) else { continue }
+            NSBezierPath(roundedRect: panel, xRadius: 6, yRadius: 6).fill()
         }
     }
 }

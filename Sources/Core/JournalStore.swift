@@ -113,7 +113,19 @@ final class JournalStore {
     // MARK: - Reading and writing
 
     func exists(_ page: Page) -> Bool {
-        fileManager.fileExists(atPath: url(for: page).path)
+        let url = url(for: page)
+        return fileManager.fileExists(atPath: url.path) || hasPlaceholder(url)
+    }
+
+    /// Whether the folder already holds a journal.
+    var isJournal: Bool {
+        exists(.future) || [dailyFolder, monthlyFolder].contains { fileManager.fileExists(atPath: $0.path) }
+    }
+
+    /// iCloud can stand a hidden ".2026-12-02.md.icloud" in for a file it hasn't downloaded.
+    private func hasPlaceholder(_ url: URL) -> Bool {
+        let name = ".\(url.lastPathComponent).icloud"
+        return fileManager.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent(name).path)
     }
 
     /// The page's text, or "" if it doesn't exist or can't be read. Only for showing: text that
@@ -128,8 +140,9 @@ final class JournalStore {
     }
 
     private func contents(at url: URL) throws -> String? {
-        guard fileManager.fileExists(atPath: url.path) else { return nil }
-        guard cloud.isDownloaded(url) else {
+        let isPlaceholder = hasPlaceholder(url)
+        guard isPlaceholder || fileManager.fileExists(atPath: url.path) else { return nil }
+        guard !isPlaceholder, cloud.isDownloaded(url) else {
             isAwaitingDownloads = true
             cloud.startDownload(url)
             throw NotDownloadedError()
@@ -172,6 +185,7 @@ final class JournalStore {
     }
 
     private func replace(_ url: URL, with text: String) throws {
+        #if os(macOS)
         let folder = url.deletingLastPathComponent()
 
         // Atomic save: write a hidden temp file next to the page, then rename it over the page,
@@ -183,6 +197,19 @@ final class JournalStore {
             try? fileManager.removeItem(at: temp)
             throw error
         }
+        #else
+        // The folder belongs to iCloud Drive: keep temporary files out of it, and replace the page
+        // in a way that keeps it the same file to iCloud
+        let folder = try fileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? fileManager.removeItem(at: folder) }
+        let temp = folder.appendingPathComponent(url.lastPathComponent)
+        try Data(text.utf8).write(to: temp)
+        if fileManager.fileExists(atPath: url.path) {
+            _ = try fileManager.replaceItemAt(url, withItemAt: temp)
+        } else {
+            try fileManager.moveItem(at: temp, to: url)
+        }
+        #endif
     }
 
     func delete(_ page: Page) throws {
@@ -265,7 +292,26 @@ final class JournalStore {
 
     private func markdownNames(in folder: URL) -> [String] {
         let files = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "md" }.map { $0.deletingPathExtension().lastPathComponent }
+        let names = files.compactMap { file -> String? in
+            var name = file.lastPathComponent
+            if name.hasPrefix("."), name.hasSuffix(".md.icloud") { name = String(name.dropFirst().dropLast(7)) }
+            return name.hasSuffix(".md") && !name.hasPrefix(".") ? String(name.dropLast(3)) : nil
+        }
+        return Array(Set(names))
+    }
+
+    /// Every page's file and when it last changed: differs once anything in the journal has.
+    func fingerprint() -> [String: Date] {
+        var dates: [String: Date] = [:]
+        for folder in [dailyFolder, monthlyFolder, collectionsFolder, root] {
+            let files = (try? fileManager.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for file in files where file.pathExtension == "md" {
+                let values = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                dates["\(folder.lastPathComponent)/\(file.lastPathComponent)"] = values?.contentModificationDate
+            }
+        }
+        return dates
     }
 
     // MARK: - Migration

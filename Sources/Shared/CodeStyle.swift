@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 extension NSAttributedString.Key {
     /// Marks the characters of a code block, line breaks included.
@@ -56,9 +60,13 @@ enum GitHubColors {
 
     private static func color(_ light: Int, _ dark: Int) -> NSColor {
         let lightColor = NSColor(hex: light), darkColor = NSColor(hex: dark)
+        #if os(macOS)
         return NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? darkColor : lightColor
         }
+        #else
+        return UIColor { $0.userInterfaceStyle == .dark ? darkColor : lightColor }
+        #endif
     }
 }
 
@@ -136,35 +144,27 @@ extension Styler {
     }
 }
 
-extension BujoTextView {
-    /// The code block containing `location`, fences included.
-    func codeBlock(at location: Int) -> CodeBlock? {
-        CodeBlocks.find(in: string).first { $0.range.location <= location && location <= NSMaxRange($0.range) }
-    }
-
-    /// The rounded panel behind each code block.
-    func drawCodePanels(in rect: NSRect) {
-        guard let layoutManager, let textContainer else { return }
-        for block in CodeBlocks.find(in: string) where foldedRange(at: block.range.location) == nil {
-            let glyphs = layoutManager.glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
-            guard glyphs.length > 0 else { continue }
-            let first = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-            let last = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
-            let style = textStorage?.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle
+extension NSLayoutManager {
+    /// Where the panel behind each code block goes, in the text container's coordinates.
+    func codePanels(in container: NSTextContainer) -> [CGRect] {
+        guard let storage = textStorage else { return [] }
+        return CodeBlocks.find(in: storage.string).compactMap { block in
+            guard storage.attribute(.bujoFolded, at: block.range.location, effectiveRange: nil) == nil else { return nil }
+            let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { return nil }
+            let first = lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+            let last = lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
+            let style = storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle
             let x = max(0, (style?.headIndent ?? 0) - Styler.codePadding)
 
             // Half the margin is inside the panel. The text system leaves the margin out at the
             // very start and end of a page, so there the panel reaches past its lines instead.
             let gap = Paper.grid == nil ? Styler.codeMargin / 2 : 1
             let atStart = Paper.grid == nil && block.range.location == 0
-            let atEnd = Paper.grid == nil && NSMaxRange(block.range) == (string as NSString).length
+            let atEnd = Paper.grid == nil && NSMaxRange(block.range) == storage.length
             let top = first.minY + (atStart ? -gap : gap)
             let bottom = last.maxY + (atEnd ? gap : -gap)
-            let panel = NSRect(x: textContainerOrigin.x + x, y: textContainerOrigin.y + top,
-                               width: textContainer.size.width - x, height: bottom - top)
-            guard panel.intersects(rect) else { continue }
-            GitHubColors.background.setFill()
-            NSBezierPath(roundedRect: panel, xRadius: 6, yRadius: 6).fill()
+            return CGRect(x: x, y: top, width: container.size.width - x, height: bottom - top)
         }
     }
 }

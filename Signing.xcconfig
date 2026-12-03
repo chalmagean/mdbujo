@@ -1,0 +1,3 @@
+// Your own signing settings go in Signing.local.xcconfig, which git ignores:
+// DEVELOPMENT_TEAM = your team ID
+#include? "Signing.local.xcconfig"

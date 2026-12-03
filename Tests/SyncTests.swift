@@ -133,4 +133,51 @@ let syncTests: [TestCase] = [
         expect(!store.mergeCopies())
         expect(FileManager.default.fileExists(atPath: copy.path))
     },
+    TestCase(name: "a page that's only an iCloud placeholder exists, and isn't written over") {
+        let cloud = FakeCloud()
+        let store = JournalStore(root: makeTempDir(), cloud: cloud)
+        try FileManager.default.createDirectory(at: store.dailyFolder, withIntermediateDirectories: true)
+        try Data().write(to: store.dailyFolder.appendingPathComponent(".2026-12-02.md.icloud"))
+
+        expect(store.exists(.daily(dec2)))
+        expectEqual(store.dailyDays(), [dec2])
+        expectThrows("capture") { try store.quickCapture("New", today: dec2) }
+        expectEqual(cloud.requested, ["2026-12-02.md"])
+        expect(!FileManager.default.fileExists(atPath: store.url(for: .daily(dec2)).path))
+    },
+    TestCase(name: "the journal's fingerprint changes when any page is added, changed or removed") {
+        let store = JournalStore(root: makeTempDir())
+        try store.write("a", to: .daily(dec2))
+        let first = store.fingerprint()
+        expectEqual(store.fingerprint(), first)
+
+        try store.write("b", to: .collection("Ideas"))
+        let second = store.fingerprint()
+        expect(second != first, "added")
+
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
+                                              ofItemAtPath: store.url(for: .collection("Ideas")).path)
+        expect(store.fingerprint() != second, "changed")
+
+        try store.delete(.collection("Ideas"))
+        expectEqual(store.fingerprint(), first)
+    },
+    TestCase(name: "a folder is a journal once it has a journal's files") {
+        let store = JournalStore(root: makeTempDir())
+        expect(!store.isJournal)
+        try store.write("a", to: .daily(dec2))
+        expect(store.isJournal)
+    },
+    TestCase(name: "says where in iCloud Drive a journal is, or that it isn't there") {
+        let drive = "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs"
+        expectEqual(SyncStatus.location(of: URL(fileURLWithPath: "\(drive)/Work/Journal")), "iCloud Drive/Work/Journal")
+        expectEqual(SyncStatus.location(of: URL(fileURLWithPath: drive)), "iCloud Drive")
+        expectEqual(SyncStatus.location(of: URL(fileURLWithPath: "/private/var/mobile/Local/Journal")), "Journal, not in iCloud Drive")
+    },
+    TestCase(name: "a page outside iCloud isn't reported as uploaded") {
+        let store = JournalStore(root: makeTempDir())
+        expectEqual(SyncStatus.upload(of: store.url(for: .daily(dec2))), "not saved yet")
+        try store.write("x", to: .daily(dec2))
+        expectEqual(SyncStatus.upload(of: store.url(for: .daily(dec2))), "not synced by iCloud")
+    },
 ]
