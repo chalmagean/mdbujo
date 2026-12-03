@@ -305,6 +305,11 @@ struct SidebarView: View {
                 if model.waiting.isEmpty {
                     Text("Nothing to wait for. Mark an entry with ~ (⌘4) when it's in someone else's hands.")
                         .foregroundStyle(.secondary)
+                        // Sidebar rows truncate to one line by default; let the hint wrap
+                        .lineLimit(nil)
+                        .lineSpacing(3)
+                        .padding(.vertical, 4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } header: {
                 HStack {
