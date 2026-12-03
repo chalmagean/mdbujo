@@ -9,6 +9,25 @@ enum WindowSession {
     static let session = JournalSession()
     /// The journal shown in each open window.
     private static var paths: [ObjectIdentifier: String] = [:]
+    /// The journals still to open at launch, after the first window's.
+    private static var remainingLaunchPaths: [String] = []
+    private static var didTakeLaunchPath = false
+
+    /// The journal for the window SwiftUI opens at launch: the backmost of those open at quit
+    /// (or the last one used). Only the first call gets one; later windows start on the welcome screen.
+    static func takeLaunchPath() -> String? {
+        guard !didTakeLaunchPath else { return nil }
+        didTakeLaunchPath = true
+        let paths = session.pathsToReopen(mostRecent: RecentJournals.mostRecent?.path)
+        remainingLaunchPaths = Array(paths.dropFirst())
+        return paths.first
+    }
+
+    /// The other journals to open at launch, back to front; empty once taken.
+    static func takeRemainingLaunchPaths() -> [String] {
+        defer { remainingLaunchPaths = [] }
+        return remainingLaunchPaths
+    }
 
     static func register(_ window: NSWindow, path: String) {
         paths[ObjectIdentifier(window)] = path
@@ -75,11 +94,16 @@ struct JournalWindowTracker: NSViewRepresentable {
             center.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification,
                                object: window)
 
+            // A new window stays invisible until it's in place, so it never shows at the default spot first
+            let isNew = !window.isVisible
+            if isNew { window.alphaValue = 0 }
+
             // After SwiftUI has given the new window its default size
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window = self.trackedWindow else { return }
                 WindowSession.restoreFrame(of: window, path: self.path)
                 self.isRestored = true
+                if isNew { window.alphaValue = 1 }
             }
         }
 
