@@ -45,21 +45,25 @@ struct JournalView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 520)
         } detail: {
             Group {
-                if model.isShowingWaiting {
-                    WaitingView(model: model)
-                } else {
+                switch model.listing {
+                case .waiting:
+                    ListingView(model: model, page: .waiting(model.waiting))
+                case .search:
+                    ListingView(model: model, page: .search(model.searchText, hits: model.searchResults))
+                case nil:
                     EditorView(model: model)
                 }
             }
             .frame(minWidth: 420)
             .toolbar { toolbar }
         }
+        .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search journal")
         .tint(Color(theme.accent))
         // The window behind the toolbar and around the columns takes the page colour
         .containerBackground(theme.isSystem ? AnyShapeStyle(.windowBackground) : AnyShapeStyle(Color(theme.background)),
                              for: .window)
         .navigationTitle(model.name)
-        .navigationSubtitle(model.isShowingWaiting ? "Waiting" : model.page.title)
+        .navigationSubtitle(subtitle)
         .focusedSceneObject(model)
         .sheet(item: $model.pendingSchedule) { pending in
             ScheduleSheet(model: model, pending: pending)
@@ -96,19 +100,26 @@ struct JournalView: View {
             Button { model.goToDay(offset: 1) } label: { Label("Next Day", systemImage: "chevron.right") }
                 .help("Next day (⌥⌘→)")
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button { model.revealInFinder() } label: { Label("Show in Finder", systemImage: "folder") }
-                .help("Show this page in Finder")
+    }
+
+    /// What the window's subtitle names: the open page, or what's listed in its place.
+    private var subtitle: String {
+        switch model.listing {
+        case .waiting: return "Waiting"
+        case .search: return model.searchedPerson.map(Mentions.written) ?? "Search"
+        case nil: return model.page.title
         }
     }
 }
 
-// MARK: - Waiting
+// MARK: - Listings
 
-/// Open waiting entries shown as a read-only page, styled like every other page.
-/// Clicking an entry opens its page at that line; clicking an @mention lists everything about that person.
-struct WaitingView: NSViewRepresentable {
+/// Lines from across the journal (waiting entries, search results) shown as a read-only page,
+/// styled like every other page. Clicking a line opens its page there; clicking an @mention
+/// lists everything about that person; a "→ date" opens that page.
+struct ListingView: NSViewRepresentable {
     @ObservedObject var model: JournalModel
+    let page: ListingPage
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
@@ -117,20 +128,19 @@ struct WaitingView: NSViewRepresentable {
         textView.isEditable = false
         textView.delegate = context.coordinator
         context.coordinator.textView = textView
-        context.coordinator.show(WaitingPage(groups: model.waiting))
+        context.coordinator.show(page)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.model = model
-        let page = WaitingPage(groups: model.waiting)
         if page != context.coordinator.shown { context.coordinator.show(page) }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var model: JournalModel
         weak var textView: BujoTextView?
-        private(set) var shown: WaitingPage?
+        private(set) var shown: ListingPage?
 
         init(model: JournalModel) {
             self.model = model
@@ -145,7 +155,7 @@ struct WaitingView: NSViewRepresentable {
 
         /// Puts the page's text in the view, styled, with each entry line opening its source.
         @MainActor
-        func show(_ page: WaitingPage) {
+        func show(_ page: ListingPage) {
             guard let textView, let storage = textView.textStorage else { return }
             shown = page
             storage.setAttributedString(NSAttributedString(string: page.text, attributes: Styler.baseAttributes))
@@ -155,11 +165,19 @@ struct WaitingView: NSViewRepresentable {
             }
         }
 
-        /// An @mention lists the lines that mention the person, as in the editor.
+        /// Links work as in the editor: an @mention lists the person, a "→ date" opens that page.
         @MainActor
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-            guard let url = link as? URL, url.scheme == Styler.personScheme else { return false }
-            model.showMentions(of: url.path)
+            guard let url = link as? URL else { return false }
+            switch url.scheme {
+            case Styler.personScheme:
+                model.showMentions(of: url.path)
+            case Styler.scheduleTargetScheme:
+                guard let target = ScheduleTarget(label: url.path) else { return false }
+                model.open(target)
+            default:
+                return false
+            }
             return true
         }
     }
@@ -171,6 +189,8 @@ struct WaitingView: NSViewRepresentable {
 enum SidebarItem: Hashable {
     case page(Page)
     case waiting
+    /// A person's mentions, by their name's key (see `Mentions.key`).
+    case person(String)
 }
 
 struct SidebarView: View {
@@ -182,14 +202,7 @@ struct SidebarView: View {
     @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
 
     var body: some View {
-        Group {
-            if !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-                searchResults
-            } else {
-                index
-            }
-        }
-        .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search journal")
+        index
         .safeAreaInset(edge: .bottom) { calendar }
         .alert("New Collection", isPresented: $model.isCreatingCollection) {
             TextField("Name", text: $newCollectionName)
@@ -214,17 +227,27 @@ struct SidebarView: View {
         }
     }
 
-    /// What the sidebar highlights: the open page, or Waiting while its list is shown.
+    /// What the sidebar highlights: the open page, or the listing shown in its place
+    /// (nothing for a search that isn't a person's mentions).
     private var selection: Binding<SidebarItem?> {
         Binding(
-            get: { model.isShowingWaiting ? .waiting : .page(model.page) },
+            get: {
+                switch model.listing {
+                case .waiting: return .waiting
+                case .search: return model.searchedPerson.map { .person(Mentions.key($0)) }
+                case nil: return .page(model.page)
+                }
+            },
             set: { item in
                 switch item {
                 case .waiting:
-                    if !model.isShowingWaiting { model.showWaiting() }
+                    if model.listing != .waiting { model.showWaiting() }
+                case .person(let key):
+                    guard let person = model.people.first(where: { Mentions.key($0.name) == key }) else { return }
+                    model.showMentions(of: person.name)
                 case .page(let page):
-                    // Picking the page that's open under the Waiting list still has to bring it back
-                    if page != model.page || model.isShowingWaiting { model.open(page) }
+                    // Picking the page that's open under a listing still has to bring it back
+                    if page != model.page || model.listing != nil { model.open(page) }
                 case nil:
                     break
                 }
@@ -268,15 +291,8 @@ struct SidebarView: View {
             if !model.people.isEmpty {
                 Section("People") {
                     ForEach(model.people, id: \.self) { person in
-                        Button { model.showMentions(of: person.name) } label: {
-                            HStack {
-                                Label(person.name, systemImage: "person")
-                                Spacer()
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Everything that mentions \(person.name)")
+                        row(person.name, systemImage: "person", item: .person(Mentions.key(person.name)))
+                            .help("Everything that mentions \(person.name)")
                     }
                 }
             }
@@ -351,61 +367,6 @@ struct SidebarView: View {
         return groups.keys.sorted(by: >).map { (month: $0, days: groups[$0]!.sorted(by: >)) }
     }
 
-    private var searchResults: some View {
-        List {
-            if model.searchResults.isEmpty {
-                Text("No matches").foregroundStyle(.secondary)
-            }
-            if model.searchedPerson != nil {
-                // Mentions of a person: one section per page that mentions them
-                ForEach(hitsByPage, id: \.page) { group in
-                    Section(group.page.title) {
-                        ForEach(group.hits, id: \.self) { hit in
-                            hitButton(hit, showsPage: false)
-                        }
-                    }
-                }
-            } else {
-                ForEach(model.searchResults, id: \.self) { hit in
-                    hitButton(hit, showsPage: true)
-                }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    /// Search results grouped by page, pages in search order.
-    private var hitsByPage: [(page: Page, hits: [SearchHit])] {
-        var groups: [(page: Page, hits: [SearchHit])] = []
-        for hit in model.searchResults {
-            if groups.last?.page == hit.page {
-                groups[groups.count - 1].hits.append(hit)
-            } else {
-                groups.append((page: hit.page, hits: [hit]))
-            }
-        }
-        return groups
-    }
-
-    private func hitButton(_ hit: SearchHit, showsPage: Bool) -> some View {
-        Button {
-            model.open(hit.page, revealing: hit.lineIndex)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(hit.line.trimmingCharacters(in: .whitespaces))
-                    .lineLimit(2)
-                if showsPage {
-                    Text(hit.page.title)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
     /// A month calendar for jumping to any day; it fills the sidebar's width.
     private var calendar: some View {
         VStack(spacing: 0) {
@@ -414,7 +375,7 @@ struct SidebarView: View {
                               selected: model.currentDay,
                               daysWithPages: Set(model.days),
                               daysWithOpenTasks: Set(model.openTaskCounts.keys)) { day in
-                if model.page != .daily(day) || model.isShowingWaiting { model.open(.daily(day)) }
+                if model.page != .daily(day) || model.listing != nil { model.open(.daily(day)) }
             }
             .padding(12)
         }

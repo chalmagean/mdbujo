@@ -9,6 +9,14 @@ struct PendingSchedule: Identifiable {
     let markSource: (ScheduleTarget) -> Void
 }
 
+/// Lines from across the journal that the detail pane can list in place of a page.
+enum Listing: Equatable {
+    /// Open waiting entries.
+    case waiting
+    /// What the search field finds (a person's mentions, for "@Name").
+    case search
+}
+
 /// State for one journal window.
 @MainActor
 final class JournalModel: ObservableObject {
@@ -30,9 +38,9 @@ final class JournalModel: ObservableObject {
     @Published private(set) var people: [Person] = []
     /// Open waiting entries (`~`), by person.
     @Published private(set) var waiting: [WaitingGroup] = []
-    /// Whether the detail pane lists the waiting entries instead of the editor.
-    @Published private(set) var isShowingWaiting = false
-    @Published var searchText = "" { didSet { runSearch() } }
+    /// What the detail pane lists in place of the editor, if anything.
+    @Published private(set) var listing: Listing?
+    @Published var searchText = "" { didSet { searchTextDidChange() } }
     @Published private(set) var searchResults: [SearchHit] = []
     @Published var pendingSchedule: PendingSchedule?
     @Published var isCreatingCollection = false
@@ -93,14 +101,17 @@ final class JournalModel: ObservableObject {
 
     func open(_ target: Page, revealing line: Int? = nil) {
         flush()
-        isShowingWaiting = false
+        // Going to a page leaves any listing; the search is done with too
+        if !searchText.isEmpty { searchText = "" }
+        listing = nil
         load(target, revealing: line)
     }
 
     /// Lists the open waiting entries in place of the editor.
     func showWaiting() {
         flush()
-        isShowingWaiting = true
+        if !searchText.isEmpty { searchText = "" }
+        listing = .waiting
     }
 
     func goToday() { open(.daily(today)) }
@@ -357,17 +368,23 @@ final class JournalModel: ObservableObject {
 
     // MARK: - Search
 
-    /// Lists the lines that mention a person, in the sidebar.
+    /// Lists the lines that mention a person, in place of the editor.
     func showMentions(of name: String) {
         searchText = Mentions.written(name)
     }
 
-    /// The person the sidebar is filtered to, when the search is just "@Name".
+    /// The person being listed, when the search is just "@Name".
     var searchedPerson: String? { Mentions.person(inQuery: searchText) }
 
-    private func runSearch() {
+    /// Typing a search lists what it finds; clearing it goes back to the page it was over.
+    private func searchTextDidChange() {
         flush()
         searchResults = store.search(searchText)
+        if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+            listing = .search
+        } else if listing == .search {
+            listing = nil
+        }
     }
 }
 

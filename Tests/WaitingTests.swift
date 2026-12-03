@@ -87,7 +87,7 @@ let waitingTests: [TestCase] = [
         let contract = SearchHit(page: .daily(dec1), lineIndex: 2, line: "~ Contract from @Mike")
         let joint = SearchHit(page: .daily(dec2), lineIndex: 3, line: "  ~ Joint reply from @Ana and @Mike")
         let parcel = SearchHit(page: .daily(dec2), lineIndex: 4, line: "~ Parcel")
-        let page = WaitingPage(groups: [
+        let page = ListingPage.waiting([
             WaitingGroup(person: "Ana", entries: [joint]),
             WaitingGroup(person: "Mike", entries: [joint, contract]),
             WaitingGroup(person: nil, entries: [parcel]),
@@ -114,8 +114,46 @@ let waitingTests: [TestCase] = [
         expectEqual(page.entries, [4: joint, 8: joint, 9: contract, 13: parcel])
     },
     TestCase(name: "an empty waiting page says how to add an entry") {
-        let page = WaitingPage(groups: [])
+        let page = ListingPage.waiting([])
         expectEqual(page.text, "# Waiting\n\nNothing to wait for. Mark an entry with ~ (⌘4) when it's in someone else's hands.\n")
         expectEqual(page.entries, [:])
+    },
+
+    // MARK: - The search results page
+
+    TestCase(name: "search results are a page with a heading per page they're on") {
+        let first = SearchHit(page: .daily(dec2), lineIndex: 2, line: "• Call @Ana")
+        let second = SearchHit(page: .daily(dec2), lineIndex: 5, line: "    – @Ana prefers mornings")
+        let third = SearchHit(page: .collection("Ideas"), lineIndex: 3, line: "! Ask @Ana about the trip")
+        let page = ListingPage.search("@Ana", hits: [first, second, third])
+
+        expectEqual(page.text, """
+        # @Ana
+
+        ## \(dec2.title)
+
+        • Call @Ana
+        – @Ana prefers mornings
+
+        ## Ideas
+
+        ! Ask @Ana about the trip
+
+        """)
+        expectEqual(page.entries, [4: first, 5: second, 9: third])
+    },
+    TestCase(name: "a search for words is titled with the words") {
+        let hit = SearchHit(page: .future, lineIndex: 4, line: "• Book the dentist")
+        let page = ListingPage.search("  dentist ", hits: [hit])
+        expect(page.text.hasPrefix("# Search: dentist\n\n## Future Log\n\n• Book the dentist\n"))
+    },
+    TestCase(name: "a heading that matches a search shows as a plain line, keeping the page's outline") {
+        let hit = SearchHit(page: .monthly(dec1.yearMonth), lineIndex: 0, line: "## Tasks")
+        let page = ListingPage.search("tasks", hits: [hit])
+        expectEqual(page.text, "# Search: tasks\n\n## \(dec1.yearMonth.title)\n\nTasks\n")
+        expectEqual(page.entries, [4: hit])
+    },
+    TestCase(name: "a search with no results says so") {
+        expectEqual(ListingPage.search("zebra", hits: []).text, "# Search: zebra\n\nNo matches.\n")
     },
 ]
