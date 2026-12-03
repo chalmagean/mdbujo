@@ -65,27 +65,8 @@ private struct HeadingSettingsView: View {
 // MARK: - Paper
 
 private struct PaperSettings: View {
-    @AppStorage(Paper.styleKey) private var style = PaperStyle.plain.rawValue
-    @AppStorage(Paper.sizeKey) private var size = Paper.defaultSize
-
     var body: some View {
-        Form {
-            Picker("Background", selection: $style) {
-                ForEach(PaperStyle.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            Picker("Grid size", selection: $size) {
-                Text("Small").tag(20.0)
-                Text("Medium").tag(24.0)
-                Text("Large").tag(28.0)
-            }
-            .disabled(style == PaperStyle.plain.rawValue)
-            Text("With a grid, every line and column snaps to it, like writing in a dotted notebook.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .formStyle(.grouped)
-        .onChange(of: style) { announceChange() }
-        .onChange(of: size) { announceChange() }
+        Form { PaperControls() }
+            .formStyle(.grouped)
     }
 }

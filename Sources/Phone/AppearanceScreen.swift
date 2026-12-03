@@ -4,6 +4,8 @@ import SwiftUI
 struct AppearanceScreen: View {
     @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
     @AppStorage(TextSize.key) private var textSize = TextSize.standard
+    @AppStorage(Paper.styleKey) private var paperStyle = PaperStyle.plain.rawValue
+    @AppStorage(LineSpacing.key) private var lineSpacing = LineSpacing.standard
     @Environment(\.dismiss) private var dismiss
 
     private let columns = [GridItem(.adaptive(minimum: 92), spacing: 14)]
@@ -20,6 +22,7 @@ struct AppearanceScreen: View {
                     }
                     .padding(.vertical, 8)
                 }
+                Section("Paper") { PaperControls() }
                 Section {
                     Slider(value: $textSize, in: TextSize.range, step: 1) {
                         Text("Text size")
@@ -35,11 +38,30 @@ struct AppearanceScreen: View {
                         Text("\(Int(textSize)) pt").monospacedDigit()
                     }
                 }
+                Section {
+                    Slider(value: $lineSpacing, in: LineSpacing.range, step: 1) {
+                        Text("Line spacing")
+                    } minimumValueLabel: {
+                        Text("Tight").font(.caption)
+                    } maximumValueLabel: {
+                        Text("Loose").font(.caption)
+                    }
+                } header: {
+                    HStack {
+                        Text("Line Spacing")
+                        Spacer()
+                        Text("\(Int(lineSpacing)) pt").monospacedDigit()
+                    }
+                } footer: {
+                    if paperStyle != PaperStyle.plain.rawValue { Text("The paper's grid size sets the spacing.") }
+                }
+                .disabled(paperStyle != PaperStyle.plain.rawValue)
                 ForEach(HeadingSettings.levels, id: \.self) { HeadingLevelRow(level: $0) }
                 Section {
-                    Button("Restore Default Sizes") {
+                    Button("Restore Default Sizes and Spacing") {
                         HeadingSettings.reset()
                         textSize = TextSize.standard
+                        lineSpacing = LineSpacing.standard
                         announceChange()
                     }
                 }
@@ -55,6 +77,7 @@ struct AppearanceScreen: View {
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         .onChange(of: themeID) { announceChange() }
         .onChange(of: textSize) { announceChange() }
+        .onChange(of: lineSpacing) { announceChange() }
     }
 }
 

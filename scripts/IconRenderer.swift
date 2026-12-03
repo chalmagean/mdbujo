@@ -2,7 +2,7 @@ import AppKit
 
 // Draws the MDBujo icon (a closed bullet journal: teal cover with spine, ribbon bookmark,
 // elastic band and BuJo bullets on the front) at every size an .iconset needs.
-// Usage: IconRenderer <output.iconset folder>
+// Usage: IconRenderer <output.iconset folder> <iPhone icon.png>
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -23,20 +23,26 @@ func withShadow(alpha: CGFloat, offsetY: CGFloat, blur: CGFloat, _ draw: () -> V
     NSGraphicsContext.restoreGraphicsState()
 }
 
-func render(pixels: Int) -> Data {
-    let size = CGFloat(pixels)
+/// The iPhone's icon fills its canvas and has no transparency: iOS rounds the corners itself.
+func render(pixels: Int, fillsCanvas: Bool = false) -> Data {
+    let size = CGFloat(pixels) * (fillsCanvas ? 1024 / 824 : 1)
     let detailed = pixels >= 64       // fine details only where they can be seen
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
-                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                               bitsPerSample: 8, samplesPerPixel: fillsCanvas ? 3 : 4, hasAlpha: !fillsCanvas, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
     // The cover: a rounded square on Apple's icon grid (824 of 1024), with a drop shadow
     let inset = size * 100 / 1024
+    if fillsCanvas {
+        let shift = NSAffineTransform()
+        shift.translateX(by: -inset, yBy: -inset)
+        shift.concat()
+    }
     let card = NSRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
     let radius = size * 0.185
-    let cover = NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius)
+    let cover = fillsCanvas ? NSBezierPath(rect: card) : NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius)
     withShadow(alpha: 0.35, offsetY: -size * 0.012, blur: size * 0.03) {
         rgb(0.05, 0.38, 0.35).setFill()
         cover.fill()
@@ -166,7 +172,7 @@ func render(pixels: Int) -> Data {
                            xRadius: radius - size * 0.002, yRadius: radius - size * 0.002)
     rim.lineWidth = size * 0.004
     NSColor(calibratedWhite: 1, alpha: 0.12).setStroke()
-    rim.stroke()
+    if !fillsCanvas { rim.stroke() }
 
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
@@ -177,3 +183,6 @@ for points in [16, 32, 128, 256, 512] {
     try! render(pixels: points).write(to: output.appendingPathComponent("icon_\(points)x\(points).png"))
     try! render(pixels: points * 2).write(to: output.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
 }
+
+// The iPhone needs just one size
+try! render(pixels: 1024, fillsCanvas: true).write(to: URL(fileURLWithPath: CommandLine.arguments[2]))

@@ -22,6 +22,9 @@ enum Styler {
     /// How much larger than standard the text is, for the columns that hold it.
     private static var scale: CGFloat { fonts.size / TextSize.standard }
 
+    /// The gap below each line, when the paper has no grid to set it.
+    static var lineSpacing: CGFloat { LineSpacing.current * scale }
+
     /// The fonts for the chosen text size, made again only when it changes.
     private static var fonts: Fonts {
         let size = CGFloat(TextSize.current)
@@ -66,7 +69,7 @@ enum Styler {
     /// A paragraph style. On a grid, lines are exactly `rows` grid rows tall with no extra spacing,
     /// so every baseline lands on the grid; otherwise lines get a little breathing room.
     static func paragraph(headIndent: CGFloat = 0, firstLineHeadIndent: CGFloat = 0,
-                          spacingBefore: CGFloat = 0, rows: Int = 1, lineSpacing: CGFloat = 3) -> NSParagraphStyle {
+                          spacingBefore: CGFloat = 0, rows: Int = 1, extraLineSpacing: CGFloat = 0) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.headIndent = headIndent
         style.firstLineHeadIndent = firstLineHeadIndent
@@ -74,8 +77,8 @@ enum Styler {
             style.minimumLineHeight = grid * CGFloat(rows)
             style.maximumLineHeight = grid * CGFloat(rows)
         } else {
-            style.lineSpacing = lineSpacing
-            style.paragraphSpacing = 3
+            style.lineSpacing = lineSpacing + extraLineSpacing
+            style.paragraphSpacing = lineSpacing
             style.paragraphSpacingBefore = spacingBefore
         }
         return style
@@ -341,7 +344,7 @@ enum Styler {
         zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
         storage.addAttribute(.paragraphStyle,
                              value: paragraph(headIndent: CalendarColumns.textX, firstLineHeadIndent: CalendarColumns.textX,
-                                              lineSpacing: 4),
+                                              extraLineSpacing: 1),
                              range: lineRange)
     }
 
@@ -383,7 +386,7 @@ enum Styler {
         // Wrapped entries stay in the text column
         storage.addAttribute(.paragraphStyle,
                              value: paragraph(headIndent: CalendarColumns.textX, firstLineHeadIndent: lineStart,
-                                              lineSpacing: 4),
+                                              extraLineSpacing: 1),
                              range: lineRange)
     }
 
