@@ -89,8 +89,8 @@ enum Styler {
     }
 
     private static func styleHeading(_ storage: NSTextStorage, lineRange: NSRange, level: Int) {
-        let sizes: [CGFloat] = [26, 20, 17, 15, 15, 15]
-        let font = NSFont.systemFont(ofSize: sizes[level - 1], weight: level == 1 ? .bold : .semibold)
+        let sizes: [CGFloat] = [20, 17, 15, 15, 15, 15]
+        let font = NSFont.systemFont(ofSize: sizes[level - 1], weight: level <= 2 ? .semibold : .medium)
 
         // On a grid, a heading takes as many whole rows as it needs
         var rows = 1
