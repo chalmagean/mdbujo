@@ -205,7 +205,7 @@ struct SidebarView: View {
             Button("Create") { model.createCollection(named: newCollectionName) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("A collection is a page for a topic, like “Ideas” or “Reading list”.")
+            Text("A page for any topic: a list, notes, or an explanation of a concept.")
         }
         .alert("Rename Collection", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $renameText)
