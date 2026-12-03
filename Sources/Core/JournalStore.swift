@@ -287,23 +287,55 @@ final class JournalStore {
 
     // MARK: - Search
 
+    /// Lines containing `query`. A query that is just "@Name" finds the lines mentioning that
+    /// person, and not @Names or plain "Name".
     func search(_ query: String, limit: Int = 500) -> [SearchHit] {
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return [] }
 
-        let pages: [Page] = dailyDays().map(Page.daily)
-            + months().map(Page.monthly)
-            + [.future]
-            + collections().map(Page.collection)
+        let matches: (String) -> Bool
+        if let person = Mentions.person(inQuery: needle) {
+            let key = Mentions.key(person)
+            matches = { line in Mentions.names(in: line).contains { Mentions.key($0) == key } }
+        } else {
+            matches = { line in line.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
 
         var hits: [SearchHit] = []
-        for page in pages where exists(page) {
-            for (index, line) in read(page).components(separatedBy: "\n").enumerated()
-            where line.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+        for page in allPages() where exists(page) {
+            for (index, line) in read(page).components(separatedBy: "\n").enumerated() where matches(line) {
                 hits.append(SearchHit(page: page, lineIndex: index, line: line))
                 if hits.count >= limit { return hits }
             }
         }
         return hits
+    }
+
+    /// Everyone mentioned with @Name, by name, with how many pages mention them.
+    /// A person is shown with the spelling used most often.
+    func people() -> [Person] {
+        // Per person: how often each spelling is used, and how many pages mention them
+        var spellings: [String: [String: Int]] = [:]
+        var pageCounts: [String: Int] = [:]
+        for page in allPages() where exists(page) {
+            var onThisPage = Set<String>()
+            for name in Mentions.names(in: read(page)) {
+                let key = Mentions.key(name)
+                spellings[key, default: [:]][name, default: 0] += 1
+                onThisPage.insert(key)
+            }
+            onThisPage.forEach { pageCounts[$0, default: 0] += 1 }
+        }
+        return spellings.map { key, uses in
+            // Most used spelling; ties go to the alphabetically first, so the result is stable
+            let name = uses.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }!.key
+            return Person(name: name, pageCount: pageCounts[key] ?? 0)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Every page: days newest first, monthly logs, the future log, then collections.
+    private func allPages() -> [Page] {
+        dailyDays().map(Page.daily) + months().map(Page.monthly) + [.future] + collections().map(Page.collection)
     }
 }
