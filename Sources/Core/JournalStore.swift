@@ -38,7 +38,7 @@ struct SearchHit: Hashable {
 
 /// The journal on disk: plain Markdown files in a folder.
 ///
-///     Journal/
+///     <chosen folder>/
 ///       daily/2026-12-02.md
 ///       monthly/2026-12.md
 ///       future.md
