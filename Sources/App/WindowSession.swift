@@ -92,10 +92,16 @@ enum WindowSession {
         session.saveFrame(window.frame, for: path)
     }
 
+    /// Where a journal's window was last time, if that place is still on a screen.
+    static func savedFrame(for path: String) -> CGRect? {
+        guard let frame = session.frame(for: path),
+              NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) else { return nil }
+        return frame
+    }
+
     /// Puts a journal's window back where it was, if that place is still on a screen.
     static func restoreFrame(of window: NSWindow, path: String) {
-        guard let frame = session.frame(for: path), frame != window.frame,
-              NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) else { return }
+        guard let frame = savedFrame(for: path), frame != window.frame else { return }
         window.setFrame(frame, display: true)
     }
 }
@@ -116,6 +122,10 @@ struct JournalWindowTracker: NSViewRepresentable {
         private weak var trackedWindow: NSWindow?
         /// Frame changes before the saved frame is applied are SwiftUI's initial sizing: not saved.
         private var isRestored = false
+        /// Until a new window is shown, it's held at its saved frame. SwiftUI creates it there,
+        /// but macOS then cascades a window opened while another is in front (29 points down
+        /// and right of it), which would show it in the wrong place before it's moved back.
+        private var pinnedFrame: CGRect?
 
         init(path: String) {
             self.path = path
@@ -137,6 +147,14 @@ struct JournalWindowTracker: NSViewRepresentable {
             center.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification,
                                object: window)
 
+            // Hold a window that isn't shown yet at its saved frame, until it is shown
+            if !window.isVisible, let frame = WindowSession.savedFrame(for: path) {
+                pinnedFrame = frame
+                for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification] {
+                    center.addObserver(self, selector: #selector(windowMayBeShown), name: name, object: window)
+                }
+            }
+
             // The window was normally created in place already (WindowSession.placement); this puts
             // right any difference, and places a window that switched to this journal in-place
             DispatchQueue.main.async { [weak self] in
@@ -147,8 +165,25 @@ struct JournalWindowTracker: NSViewRepresentable {
         }
 
         @objc private func windowFrameDidChange() {
-            guard isRestored, let window = trackedWindow else { return }
+            guard let window = trackedWindow else { return }
+
+            // Not shown yet: undo any move (the cascade) before the window appears
+            if let pinned = pinnedFrame {
+                if window.frame != pinned { window.setFrame(pinned, display: false) }
+                return
+            }
+
+            guard isRestored else { return }
             WindowSession.saveFrame(of: window, path: path)
+        }
+
+        /// Once the window is on screen it's the user's to move: stop holding it in place.
+        @objc private func windowMayBeShown() {
+            guard let window = trackedWindow, window.isVisible, pinnedFrame != nil else { return }
+            pinnedFrame = nil
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+            center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
         }
 
         @objc private func windowWillClose() {
