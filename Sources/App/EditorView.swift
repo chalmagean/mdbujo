@@ -296,7 +296,7 @@ final class BujoTextView: NSTextView {
     /// Set while a picked name goes in, so inserting it doesn't open the suggestions again.
     private var isInsertingMention = false
 
-    /// The mention being typed just before the caret ("@Mi|" or "@[Mike L|"), and where it is.
+    /// The mention being typed just before the caret ("@Jo|" or "@John D|"), and where it is.
     private var partialMention: (mention: PartialMention, range: NSRange)? {
         let caret = selectedRange()
         guard caret.length == 0, !hasMarkedText() else { return nil }
@@ -319,8 +319,8 @@ final class BujoTextView: NSTextView {
         complete(nil)
     }
 
-    /// In a mention, completion replaces all of it from the "@", so a pick can add brackets
-    /// ("@Mi" → "@[Mike Lee]"); the default word range would stop at the "@" or a space.
+    /// In a mention, completion replaces all of it from the "@" ("@John " → "@John D.");
+    /// the default word range would stop at the "@" or a space.
     override var rangeForUserCompletion: NSRange {
         partialMention?.range ?? super.rangeForUserCompletion
     }
