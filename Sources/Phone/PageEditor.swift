@@ -80,6 +80,7 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
         textView.addGestureRecognizer(tap)
 
         journal.replaceEditorText = { [weak self] in self?.replaceText() }
+        journal.hideKeyboard = { [weak self] in self?.textView.resignFirstResponder() }
         loadIfNeeded()
     }
 
