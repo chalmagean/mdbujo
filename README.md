@@ -34,13 +34,13 @@ Acme Corp/
 |---|---|---|---|
 | Task | `• Call the accountant` | ⌘1 | `. ` |
 | Done | `× Call the accountant` | ⌘D or click the bullet | `x ` |
-| Migrated | `> Call the accountant` | ⌘> (⇧⌘.) | |
-| Scheduled | `< Renew domain → 2027-01-15` | ⌘⇧S | |
+| Migrated | `> Call the accountant` | ⌘> (⇧⌘.) | `> ` (as is) |
+| Scheduled | `< Renew domain → 2027-01-15` | ⌘⇧S | `< ` (as is) |
 | Cancelled | `• ~~Old idea~~` | ⌘⇧X | |
 | Event | `○ 14:00 Dentist` | ⌘2 | `o ` |
 | Note | `– Meeting moved to Friday` | ⌘3 | `- ` |
-| Priority | `* • Important task` | ⌥⌘1 | |
-| Inspiration | `! – Big idea` | ⌥⌘2 | |
+| Priority | `* • Important task` | ⌥⌘1 | `* . ` |
+| Inspiration | `! – Big idea` | ⌥⌘2 | `! - ` |
 
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
@@ -68,4 +68,5 @@ Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are st
 | Anything in the journal | the sidebar search |
 
 **Quick capture:** ⌃⌥B from any app adds an entry to today's page. It goes to the journal window you
-used last; pick another from the journal menu under the field, or with ⌘1–⌘9.
+used last; pick another from the journal menu under the field, or with ⌘1–⌘9. Start the entry
+with `- `, `o ` or `x ` for a note, event or done task; anything else is added as a task.
