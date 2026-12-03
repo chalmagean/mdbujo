@@ -62,8 +62,10 @@ struct JournalView: View {
         // The window behind the toolbar and around the columns takes the page colour
         .containerBackground(theme.isSystem ? AnyShapeStyle(.windowBackground) : AnyShapeStyle(Color(theme.background)),
                              for: .window)
-        // The journal's name heads the sidebar; the title bar names what's open
-        .navigationTitle(title)
+        // The journal's name heads the sidebar, so the title bar stays empty; the window keeps
+        // the name for the Window menu
+        .navigationTitle(model.name)
+        .toolbar(removing: .title)
         .focusedSceneObject(model)
         .sheet(item: $model.pendingSchedule) { pending in
             ScheduleSheet(model: model, pending: pending)
@@ -99,15 +101,6 @@ struct JournalView: View {
                 .help("Today (⌘T)")
             Button { model.goToDay(offset: 1) } label: { Label("Next Day", systemImage: "chevron.right") }
                 .help("Next day (⌥⌘→)")
-        }
-    }
-
-    /// What the window's title names: the open page, or what's listed in its place.
-    private var title: String {
-        switch model.listing {
-        case .waiting: return "Waiting"
-        case .search: return model.searchedPerson.map(Mentions.written) ?? "Search"
-        case nil: return model.page.title
         }
     }
 }
@@ -199,6 +192,8 @@ struct SidebarView: View {
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var deleting: String?
+    /// Months open in the Daily Log; all start collapsed.
+    @State private var expandedMonths: Set<YearMonth> = []
     @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
 
     var body: some View {
@@ -300,17 +295,10 @@ struct SidebarView: View {
 
             Section("Daily Log") {
                 ForEach(groupedDays, id: \.month) { group in
-                    DisclosureGroup {
+                    monthRow(group.month, days: group.days)
+                    if expandedMonths.contains(group.month) {
                         ForEach(group.days, id: \.self) { day in
                             dayRow(day).tag(SidebarItem.page(.daily(day)))
-                        }
-                    } label: {
-                        // A collapsed month still shows that it has tasks left to migrate
-                        HStack {
-                            Text(group.month.title)
-                            Spacer()
-                            let open = group.days.reduce(0) { $0 + (model.openTaskCounts[$1] ?? 0) }
-                            if open > 0 { OpenTasksPill(count: open) }
                         }
                     }
                 }
@@ -350,9 +338,30 @@ struct SidebarView: View {
         count == 1 ? "1 open task \(place)" : "\(count) open tasks \(place)"
     }
 
+    /// A month in the Daily Log: its chevron sits in the icon column like every other row's icon.
+    /// A collapsed month still shows that it has tasks left to migrate.
+    private func monthRow(_ month: YearMonth, days: [Day]) -> some View {
+        let isExpanded = expandedMonths.contains(month)
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) {
+                if isExpanded { expandedMonths.remove(month) } else { expandedMonths.insert(month) }
+            }
+        } label: {
+            HStack {
+                Label(month.title, systemImage: isExpanded ? "chevron.down" : "chevron.right")
+                Spacer()
+                let open = days.reduce(0) { $0 + (model.openTaskCounts[$1] ?? 0) }
+                if open > 0 { OpenTasksPill(count: open) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func dayRow(_ day: Day) -> some View {
         HStack {
-            Text(day.shortTitle)
+            // An invisible icon, so the day lines up under its month's name
+            Label { Text(day.shortTitle) } icon: { Image(systemName: "chevron.right").hidden() }
             Spacer()
             if day > model.today {
                 Image(systemName: "clock").foregroundStyle(.secondary).font(.caption)
