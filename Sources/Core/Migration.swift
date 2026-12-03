@@ -24,9 +24,10 @@ enum Migration {
             copy.indent = ""
             carried.append(copy.rendered)
 
-            // Its children: skip closed tasks (and whatever is nested under them)
+            // Its children: skip closed tasks (and whatever is nested under them), and the blank
+            // lines between children
             var skipDeeperThan: Int?
-            for childIndex in (index + 1)..<end {
+            for childIndex in (index + 1)..<end where !isBlank(entries[childIndex]) {
                 let width = indentWidth(of: entries[childIndex])
                 if let limit = skipDeeperThan {
                     if width > limit { continue }

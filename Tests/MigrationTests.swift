@@ -53,6 +53,26 @@ let migrationTests: [TestCase] = [
         > Other
         """)
     },
+    TestCase(name: "extract keeps children after a blank line with their task") {
+        let source = """
+        • Project
+          × finished step
+
+            – detail of the finished step
+
+          • open step
+        """
+        let result = Migration.extractOpenTasks(from: source)
+        expectEqual(result.carried, ["• Project", "  • open step"])
+        expectEqual(result.updated, """
+        > Project
+          × finished step
+
+            – detail of the finished step
+
+          > open step
+        """)
+    },
     TestCase(name: "extract handles an open task nested under a note") {
         let source = """
         – Client X
