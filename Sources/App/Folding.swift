@@ -79,7 +79,7 @@ extension BujoTextView {
     func canFold(lineRange: NSRange) -> Bool {
         if foldedRange(at: NSMaxRange(lineRange)) != nil { return true }
         let rest = text.substring(from: lineRange.location).components(separatedBy: "\n")
-        return Outline.childCount(of: 0, in: rest) > 0
+        return Outline.childCount(of: 0, in: CodeBlocks.masked(rest)) > 0
     }
 
     /// Folds or unfolds the lines nested under the line at `lineRange` (its text, without the
@@ -94,7 +94,7 @@ extension BujoTextView {
 
         // Lines from this one to the end of the page; count the ones nested under it
         let rest = text.substring(from: lineRange.location).components(separatedBy: "\n")
-        let children = Outline.childCount(of: 0, in: rest)
+        let children = Outline.childCount(of: 0, in: CodeBlocks.masked(rest))
         guard children > 0 else { return false }
 
         let childrenLength = rest[1...children].reduce(0) { $0 + ($1 as NSString).length + 1 } - 1

@@ -6,16 +6,18 @@ enum Migration {
     /// `>`, and returns copies to carry forward. A task's children travel with it, minus closed subtasks.
     static func extractOpenTasks(from text: String) -> (updated: String, carried: [String]) {
         var lines = text.components(separatedBy: "\n")
+        // Code is carried along with its task, but never read as entries
+        let entries = CodeBlocks.masked(lines)
         var carried: [String] = []
         var index = 0
 
         while index < lines.count {
-            guard let task = BulletLine.parse(lines[index]), task.isPending else {
+            guard let task = BulletLine.parse(entries[index]), task.isPending else {
                 index += 1
                 continue
             }
             let baseWidth = indentWidth(of: lines[index])
-            let end = index + 1 + Outline.childCount(of: index, in: lines)
+            let end = index + 1 + Outline.childCount(of: index, in: entries)
 
             // The task itself, carried with no indentation
             var copy = task
@@ -25,12 +27,12 @@ enum Migration {
             // Its children: skip closed tasks (and whatever is nested under them)
             var skipDeeperThan: Int?
             for childIndex in (index + 1)..<end {
-                let width = indentWidth(of: lines[childIndex])
+                let width = indentWidth(of: entries[childIndex])
                 if let limit = skipDeeperThan {
                     if width > limit { continue }
                     skipDeeperThan = nil
                 }
-                let child = BulletLine.parse(lines[childIndex])
+                let child = BulletLine.parse(entries[childIndex])
                 if let child, child.bullet.isClosedTask || child.isCancelled {
                     skipDeeperThan = width
                     continue
@@ -50,13 +52,13 @@ enum Migration {
     /// How many open tasks (`•`, not cancelled) a page has, at any depth. Waiting entries (`~`)
     /// aren't counted: they're in someone else's hands.
     static func openTaskCount(in text: String) -> Int {
-        text.components(separatedBy: "\n").count { BulletLine.parse($0)?.isOpenTask == true }
+        CodeBlocks.masked(text.components(separatedBy: "\n")).count { BulletLine.parse($0)?.isOpenTask == true }
     }
 
     /// How many open tasks sit in one section of a page: from `heading` to the next heading.
     /// None when the page has no such heading.
     static func openTaskCount(in text: String, underHeading heading: String) -> Int {
-        let lines = text.components(separatedBy: "\n")
+        let lines = CodeBlocks.masked(text.components(separatedBy: "\n"))
         guard let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == heading }) else { return 0 }
         let section = lines[(start + 1)...].prefix { !$0.hasPrefix("#") }
         return section.count { BulletLine.parse($0)?.isOpenTask == true }

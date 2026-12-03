@@ -238,7 +238,7 @@ final class JournalModel: ObservableObject {
     }
 
     private func waitingLines(in text: String) -> [String] {
-        text.components(separatedBy: "\n").filter { BulletLine.parse($0)?.bullet == .waiting }
+        CodeBlocks.masked(text.components(separatedBy: "\n")).filter { BulletLine.parse($0)?.bullet == .waiting }
     }
 
     /// Rescans the journal for people only when the saved page gained or lost a mention.
@@ -250,7 +250,7 @@ final class JournalModel: ObservableObject {
     }
 
     private func mentionKeys(in text: String) -> Set<String> {
-        Set(Mentions.names(in: text).map(Mentions.key))
+        Set(Mentions.names(in: CodeBlocks.masked(text)).map(Mentions.key))
     }
 
     /// Keeps the current page's count in step with what was just saved, without rescanning every day.

@@ -7,10 +7,11 @@ enum FutureLog {
     static func extract(month: YearMonth, from text: String) -> (updated: String, carried: [String]) {
         var lines = text.components(separatedBy: "\n")
         guard let range = sectionRange(of: month, in: lines) else { return (text, []) }
+        let entries = CodeBlocks.masked(lines)
 
         var carried: [String] = []
         for index in range {
-            guard var entry = BulletLine.parse(lines[index]) else { continue }
+            guard var entry = BulletLine.parse(entries[index]) else { continue }
             if entry.isPending {
                 carried.append(lines[index].trimmingCharacters(in: .whitespaces))
                 entry.bullet = .migrated
@@ -50,6 +51,7 @@ enum FutureLog {
 
     /// The line indices of a month's section, after its heading and before the next heading.
     private static func sectionRange(of month: YearMonth, in lines: [String]) -> Range<Int>? {
+        let lines = CodeBlocks.masked(lines)   // a "# comment" in code isn't a heading
         let heading = "## \(month.title)"
         guard let headingIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == heading })
         else { return nil }
