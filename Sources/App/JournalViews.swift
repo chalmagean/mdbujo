@@ -149,9 +149,12 @@ struct SidebarView: View {
     private var index: some View {
         List(selection: selection) {
             Section {
-                row("Today", systemImage: "sun.max", page: .daily(model.today))
+                row("Today", systemImage: "sun.max", page: .daily(model.today),
+                    count: model.todayTaskCount)
+                    .help(taskCountHelp(model.todayTaskCount, on: "today"))
                 row("Monthly Log", systemImage: "calendar", page: .monthly(model.today.yearMonth),
-                    detail: model.today.yearMonth.title)
+                    count: model.monthTaskCount)
+                    .help(taskCountHelp(model.monthTaskCount, on: "in this month's log"))
                 row("Future Log", systemImage: "calendar.badge.clock", page: .future)
                 Button { model.isShowingWaiting = true } label: {
                     HStack {
@@ -197,15 +200,11 @@ struct SidebarView: View {
                             HStack {
                                 Label(person.name, systemImage: "person")
                                 Spacer()
-                                Text("\(person.pageCount)")
-                                    .font(.caption)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(person.pageCount == 1 ? "Mentioned on 1 page" : "Mentioned on \(person.pageCount) pages")
+                        .help("Everything that mentions \(person.name)")
                     }
                 }
             }
@@ -240,15 +239,22 @@ struct SidebarView: View {
         .listStyle(.sidebar)
     }
 
-    private func row(_ title: String, systemImage: String, page: Page, detail: String? = nil) -> some View {
+    private func row(_ title: String, systemImage: String, page: Page, count: Int = 0) -> some View {
         HStack {
             Label(title, systemImage: systemImage)
             Spacer()
-            if let detail {
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
         }
         .tag(page)
+    }
+
+    private func taskCountHelp(_ count: Int, on place: String) -> String {
+        count == 1 ? "1 open task \(place)" : "\(count) open tasks \(place)"
     }
 
     private func dayRow(_ day: Day) -> some View {

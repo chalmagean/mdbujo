@@ -22,6 +22,10 @@ final class JournalModel: ObservableObject {
     @Published private(set) var collections: [String] = []
     /// Past days with open tasks still to migrate, and how many.
     @Published private(set) var openTaskCounts: [Day: Int] = [:]
+    /// Open tasks on today's page.
+    @Published private(set) var todayTaskCount = 0
+    /// Open tasks in this month's log, under `## Tasks`.
+    @Published private(set) var monthTaskCount = 0
     /// Everyone mentioned with @Name in the journal.
     @Published private(set) var people: [Person] = []
     /// Open waiting entries (`~`), by person.
@@ -196,6 +200,8 @@ final class JournalModel: ObservableObject {
         months = store.months()
         collections = store.collections()
         openTaskCounts = store.openTaskCounts(before: today)
+        todayTaskCount = Migration.openTaskCount(in: store.read(.daily(today)))
+        monthTaskCount = Migration.openTaskCount(in: store.read(.monthly(today.yearMonth)), underHeading: "## Tasks")
         people = store.people()
         waiting = store.waiting()
     }
@@ -231,6 +237,11 @@ final class JournalModel: ObservableObject {
 
     /// Keeps the current page's count in step with what was just saved, without rescanning every day.
     private func updateOpenTaskCount() {
+        if page == .daily(today) {
+            todayTaskCount = Migration.openTaskCount(in: text)
+        } else if page == .monthly(today.yearMonth) {
+            monthTaskCount = Migration.openTaskCount(in: text, underHeading: "## Tasks")
+        }
         guard case .daily(let day) = page, day < today else { return }
         let count = Migration.openTaskCount(in: text)
         if openTaskCounts[day] != (count > 0 ? count : nil) {
