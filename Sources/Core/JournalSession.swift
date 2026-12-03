@@ -1,0 +1,43 @@
+import CoreGraphics
+import Foundation
+
+/// What to bring back at launch: the journals open in windows when the app quit, and where
+/// each journal's window was. Frames are kept per journal, so a journal reopened any time,
+/// not just at launch, comes back where it was.
+final class JournalSession {
+    private let defaults: UserDefaults
+    private let openKey = "openJournals"
+    private let framesKey = "journalWindowFrames"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Records the journals open at quit, back to front, so the front one is reopened last (on top).
+    func save(openPaths: [String]) {
+        defaults.set(openPaths, forKey: openKey)
+    }
+
+    /// The journals to open at launch, back to front: those open at quit whose folder still
+    /// exists, or else the most recent one.
+    func pathsToReopen(mostRecent: String?) -> [String] {
+        var seen = Set<String>()
+        let saved = (defaults.stringArray(forKey: openKey) ?? [])
+            .filter { FileManager.default.fileExists(atPath: $0) && seen.insert($0).inserted }
+        if !saved.isEmpty { return saved }
+        return mostRecent.map { [$0] } ?? []
+    }
+
+    func saveFrame(_ frame: CGRect, for path: String) {
+        var frames = defaults.dictionary(forKey: framesKey) ?? [:]
+        frames[path] = [frame.origin.x, frame.origin.y, frame.width, frame.height].map(Double.init)
+        defaults.set(frames, forKey: framesKey)
+    }
+
+    func frame(for path: String) -> CGRect? {
+        guard let values = defaults.dictionary(forKey: framesKey)?[path] as? [Double], values.count == 4 else {
+            return nil
+        }
+        return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+    }
+}

@@ -4,12 +4,14 @@ import SwiftUI
 /// One window: either a journal, or the welcome screen to pick one.
 struct JournalWindow: View {
     @Binding var path: String?
+    @Environment(\.openWindow) private var openWindow
     private static var didAutoOpen = false
 
     var body: some View {
         Group {
             if let path {
                 JournalView(root: URL(fileURLWithPath: path))
+                    .background(JournalWindowTracker(path: path))
                     .id(path)
             } else {
                 WelcomeView { root in path = root.path }
@@ -17,9 +19,14 @@ struct JournalWindow: View {
         }
         .themedWindow()
         .onAppear {
-            // The first window of a launch reopens the last journal
-            if path == nil, !JournalWindow.didAutoOpen, let last = RecentJournals.mostRecent {
-                path = last.path
+            // The first window of a launch reopens the journals open at quit (or the last one):
+            // this window takes the backmost, and each one opened after it lands in front
+            if path == nil, !JournalWindow.didAutoOpen {
+                let paths = WindowSession.session.pathsToReopen(mostRecent: RecentJournals.mostRecent?.path)
+                if let first = paths.first {
+                    path = first
+                    paths.dropFirst().forEach { openWindow(id: "journal", value: $0) }
+                }
             }
             JournalWindow.didAutoOpen = true
         }

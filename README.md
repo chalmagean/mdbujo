@@ -20,7 +20,8 @@ Only the Xcode Command Line Tools are needed (no Xcode, no SwiftPM). To install,
 ## Journals
 
 **File ▸ Open Journal Folder…** (⌘O): pick the folder to keep the journal in. The journal's files
-go directly in that folder. Each journal opens in its own window. The last one reopens at launch.
+go directly in that folder. Each journal opens in its own window. The journals open when you quit
+reopen at launch, each window where it was and at its size.
 
 ```
 Acme Corp/
