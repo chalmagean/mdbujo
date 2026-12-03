@@ -5,6 +5,14 @@ import SwiftUI
 struct MDBujoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        // A global `NSAllowContinuousSpellChecking = NO` makes every text view ignore
+        // `isContinuousSpellCheckingEnabled`, so misspellings never get underlined. Allowing it in
+        // the app's own defaults (which win over the global ones) keeps spell checking working
+        // here, before any editor is made
+        UserDefaults.standard.set(true, forKey: "NSAllowContinuousSpellChecking")
+    }
+
     var body: some Scene {
         // A window's value is its journal's folder, or nil for the welcome screen. The window
         // opened at launch starts on a journal from the last session, so it opens in that
