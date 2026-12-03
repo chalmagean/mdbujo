@@ -51,8 +51,8 @@ Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are st
 
 Write `@Mike` to mention someone. A name is one word, optionally followed by an initial with a
 dot to tell two people apart: `@John D.` (in `@Ana You need to go`, the name is Ana). Case doesn't
-matter. After `@`, the names you've used before are suggested; press ↓ and Return, or click one,
-to pick it. Everyone mentioned is listed under **People** in the sidebar, with the number of pages
+matter. After `@`, the names you've used before are listed under the caret: ↑ ↓ to choose, Return
+or Tab (or a click) to pick, Escape to close. Everyone mentioned is listed under **People** in the sidebar, with the number of pages
 they're on. Click a name there, or an `@mention` on the page, or search `@Mike` or `@John D.`, to
 see every line that mentions them, grouped by page.
 
