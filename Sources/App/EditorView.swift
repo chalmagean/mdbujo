@@ -288,13 +288,15 @@ final class BujoTextView: NSTextView {
             }
         }
         super.insertText(insertString, replacementRange: replacementRange)
-        suggestMentions()
+        updateMentionPopup(opening: true)
     }
 
     // MARK: - Mention suggestions
 
     /// Set while a picked name goes in, so inserting it doesn't open the suggestions again.
     private var isInsertingMention = false
+    /// The list of people under the caret; made the first time it's needed.
+    private var mentionPopup: MentionPopup?
 
     /// The mention being typed just before the caret ("@Jo|" or "@John D|"), and where it is.
     private var partialMention: (mention: PartialMention, range: NSRange)? {
@@ -311,34 +313,90 @@ final class BujoTextView: NSTextView {
         return (mention, NSRange(location: end - length, length: length))
     }
 
-    /// Opens the suggestions list when the caret is in a mention that matches someone.
-    private func suggestMentions() {
-        guard !isInsertingMention, let model, let partial = partialMention,
-              !Mentions.suggestions(for: partial.mention.name, among: model.people).isEmpty
-        else { return }
-        complete(nil)
+    /// Shows, refines or hides the list of people for the mention being typed before the caret.
+    /// Only typing opens it (`opening`); moving the caret or scrolling just keeps an open one in step.
+    private func updateMentionPopup(opening: Bool) {
+        guard !isInsertingMention, let model, let window, let partial = partialMention else {
+            return hideMentionPopup()
+        }
+        let people = Mentions.suggestions(for: partial.mention.name, among: model.people)
+            .compactMap { name in model.people.first { $0.name == name } }
+        guard !people.isEmpty, opening || mentionPopup?.isVisible == true else { return hideMentionPopup() }
+
+        let popup = mentionPopup ?? {
+            let popup = MentionPopup()
+            popup.onPick = { [weak self] person in self?.insertMention(person) }
+            mentionPopup = popup
+            return popup
+        }()
+        // Where the "@" is on screen
+        let caret = firstRect(forCharacterRange: NSRange(location: partial.range.location, length: 0), actualRange: nil)
+        popup.show(people, typed: partial.mention.name, caret: caret, in: window)
     }
 
-    /// In a mention, completion replaces all of it from the "@" ("@John " → "@John D.");
-    /// the default word range would stop at the "@" or a space.
-    override var rangeForUserCompletion: NSRange {
-        partialMention?.range ?? super.rangeForUserCompletion
+    @objc private func hideMentionPopup() {
+        mentionPopup?.hide()
     }
 
-    override func completions(forPartialWordRange charRange: NSRange,
-                              indexOfSelectedItem index: UnsafeMutablePointer<Int>) -> [String]? {
-        guard let model, let partial = partialMention(endingAt: NSMaxRange(charRange)), partial.range == charRange
-        else { return super.completions(forPartialWordRange: charRange, indexOfSelectedItem: index) }
-        // Nothing preselected: typing on keeps exactly what was typed, ↓ and Return pick a name
-        index.pointee = -1
-        return Mentions.suggestions(for: partial.mention.name, among: model.people).map(Mentions.written)
-    }
+    /// Replaces the mention being typed with the picked name, and a space when text goes on after it.
+    private func insertMention(_ person: Person) {
+        guard let partial = partialMention else { return hideMentionPopup() }
+        hideMentionPopup()
 
-    override func insertCompletion(_ word: String, forPartialWordRange charRange: NSRange,
-                                   movement: Int, isFinal flag: Bool) {
+        // A space, unless the name is followed by a space or punctuation already
+        let after = NSMaxRange(partial.range)
+        let next = after < nsString.length ? nsString.substring(with: NSRange(location: after, length: 1)) : "\n"
+        let needsSpace = next == "\n" || next.rangeOfCharacter(from: .alphanumerics) != nil
+
         isInsertingMention = true
         defer { isInsertingMention = false }
-        super.insertCompletion(word, forPartialWordRange: charRange, movement: movement, isFinal: flag)
+        insertText(Mentions.written(person.name) + (needsSpace ? " " : ""), replacementRange: partial.range)
+    }
+
+    /// While the list is open, ↑ ↓ move through it, Return and Tab pick, and Escape closes it.
+    override func doCommand(by selector: Selector) {
+        if let popup = mentionPopup, popup.isVisible {
+            switch selector {
+            case #selector(moveUp(_:)): return popup.move(by: -1)
+            case #selector(moveDown(_:)): return popup.move(by: 1)
+            case #selector(insertNewline(_:)), #selector(insertTab(_:)): return popup.pickSelected()
+            case #selector(cancelOperation(_:)): return hideMentionPopup()
+            default: break
+            }
+        }
+        super.doCommand(by: selector)
+    }
+
+    /// Moving the caret out of the mention closes the list.
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        if mentionPopup?.isVisible == true { updateMentionPopup(opening: false) }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        hideMentionPopup()
+        return super.resignFirstResponder()
+    }
+
+    /// The list closes when the window stops being key, and follows the text when it scrolls.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        guard let window else { return hideMentionPopup() }
+
+        center.addObserver(self, selector: #selector(hideMentionPopup),
+                           name: NSWindow.didResignKeyNotification, object: window)
+        if let clip = enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            center.addObserver(self, selector: #selector(textDidScroll),
+                               name: NSView.boundsDidChangeNotification, object: clip)
+        }
+    }
+
+    @objc private func textDidScroll() {
+        if mentionPopup?.isVisible == true { updateMentionPopup(opening: false) }
     }
 
     /// Pasted Markdown checkboxes (`- [ ] task`, `- [x] done`) arrive as BuJo bullets.
@@ -380,11 +438,12 @@ final class BujoTextView: NSTextView {
             }
         }
         super.deleteBackward(sender)
-        suggestMentions()
+        updateMentionPopup(opening: true)
     }
 
     /// Clicking a bullet folds what's nested under it; ⌥-clicking a task's bullet toggles it done.
     override func mouseDown(with event: NSEvent) {
+        hideMentionPopup()
         let point = convert(event.locationInWindow, from: nil)
         if event.clickCount == 1, let hit = bulletHit(at: point) {
             if !event.modifierFlags.contains(.option) {
