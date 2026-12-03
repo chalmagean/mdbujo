@@ -24,6 +24,10 @@ final class JournalModel: ObservableObject {
     @Published private(set) var openTaskCounts: [Day: Int] = [:]
     /// Everyone mentioned with @Name in the journal.
     @Published private(set) var people: [Person] = []
+    /// Open waiting entries (`~`), by person.
+    @Published private(set) var waiting: [WaitingGroup] = []
+    /// Whether the sidebar lists the waiting entries instead of the pages.
+    @Published var isShowingWaiting = false
     @Published var searchText = "" { didSet { runSearch() } }
     @Published private(set) var searchResults: [SearchHit] = []
     @Published var pendingSchedule: PendingSchedule?
@@ -41,6 +45,8 @@ final class JournalModel: ObservableObject {
     private var savedModificationDate: Date?
     /// Who the page mentioned when last loaded or saved, to tell when the people list needs a rescan.
     private var savedMentions: Set<String> = []
+    /// The page's waiting entries when last loaded or saved, to tell when the waiting list needs a rescan.
+    private var savedWaiting: [String] = []
     private var saveWork: DispatchWorkItem?
 
     /// Open journals by root path, so quick capture and app quit can reach them.
@@ -110,6 +116,7 @@ final class JournalModel: ObservableObject {
         isDirty = false
         savedModificationDate = store.modificationDate(of: target)
         savedMentions = mentionKeys(in: text)
+        savedWaiting = waitingLines(in: text)
         lineToReveal = line
         loadToken = UUID()
     }
@@ -151,6 +158,7 @@ final class JournalModel: ObservableObject {
             refreshListsIfNeeded()
             updateOpenTaskCount()
             updatePeopleIfMentionsChanged()
+            updateWaitingIfChanged()
         } catch {
             errorMessage = "Couldn't save \(page.title): \(error.localizedDescription)"
         }
@@ -189,6 +197,24 @@ final class JournalModel: ObservableObject {
         collections = store.collections()
         openTaskCounts = store.openTaskCounts(before: today)
         people = store.people()
+        waiting = store.waiting()
+    }
+
+    /// How many open waiting entries there are; an entry mentioning two people counts once.
+    var waitingCount: Int {
+        Set(waiting.flatMap(\.entries)).count
+    }
+
+    /// Rescans the journal for waiting entries only when the saved page's ones changed.
+    private func updateWaitingIfChanged() {
+        let lines = waitingLines(in: text)
+        guard lines != savedWaiting else { return }
+        savedWaiting = lines
+        waiting = store.waiting()
+    }
+
+    private func waitingLines(in text: String) -> [String] {
+        text.components(separatedBy: "\n").filter { BulletLine.parse($0)?.bullet == .waiting }
     }
 
     /// Rescans the journal for people only when the saved page gained or lost a mention.

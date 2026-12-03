@@ -68,6 +68,7 @@ struct JournalCommands: Commands {
             entry("Task  •", #selector(BujoTextView.bujoMakeTask(_:)), "1")
             entry("Event  ○", #selector(BujoTextView.bujoMakeEvent(_:)), "2")
             entry("Note  –", #selector(BujoTextView.bujoMakeNote(_:)), "3")
+            entry("Waiting  ~", #selector(BujoTextView.bujoMakeWaiting(_:)), "4")
             Divider()
             entry("Toggle Done  ×", #selector(BujoTextView.bujoToggleDone(_:)), "d")
             entry("Migrate  >", #selector(BujoTextView.bujoToggleMigrated(_:)), ">")

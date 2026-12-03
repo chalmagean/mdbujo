@@ -195,7 +195,7 @@ enum Styler {
         case .done: return theme.done
         case .migrated, .scheduled: return theme.migrated
         case .event: return theme.event
-        case .note: return theme.secondaryText
+        case .note, .waiting: return theme.secondaryText
         }
     }
 

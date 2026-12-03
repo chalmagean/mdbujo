@@ -41,6 +41,7 @@ Acme Corp/
 | Cancelled   | `• ~~Old idea~~`              | ⌘⇧X                    |                  |
 | Event       | `○ 14:00 Dentist`             | ⌘2                     | `o `             |
 | Note        | `– Meeting moved to Friday`   | ⌘3                     | `- `             |
+| Waiting     | `~ Contract back from @Mike`  | ⌘4                     | `~ ` (as is)     |
 | Priority    | `* • Important task`          | ⌥⌘1                    | `* . `           |
 | Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `           |
 
@@ -55,6 +56,13 @@ matter. After `@`, the names you've used before are listed under the caret: ↑ 
 or Tab (or a click) to pick, Escape to close. Everyone mentioned is listed under **People** in the sidebar, with the number of pages
 they're on. Click a name there, or an `@mention` on the page, or search `@Mike` or `@John D.`, to
 see every line that mentions them, grouped by page.
+
+## Waiting
+
+Mark a task `~` when it's in someone else's hands: `~ Contract back from @Mike`. Waiting entries
+don't count towards the red "to migrate" pills, but they do move to a new month like open tasks.
+⌘D or ⌥-click marks one done. **Waiting** in the sidebar lists every open one, grouped by the
+people it mentions.
 
 ## Look
 

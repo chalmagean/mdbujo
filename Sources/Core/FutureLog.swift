@@ -2,8 +2,8 @@ import Foundation
 
 /// The future log: one `## Month Year` section per month, holding things planned ahead.
 enum FutureLog {
-    /// Takes a month's entries out for its monthly log: open tasks are carried and marked
-    /// migrated; events and notes are copied as they are.
+    /// Takes a month's entries out for its monthly log: open tasks and waiting entries are
+    /// carried and marked migrated; events and notes are copied as they are.
     static func extract(month: YearMonth, from text: String) -> (updated: String, carried: [String]) {
         var lines = text.components(separatedBy: "\n")
         guard let range = sectionRange(of: month, in: lines) else { return (text, []) }
@@ -11,7 +11,7 @@ enum FutureLog {
         var carried: [String] = []
         for index in range {
             guard var entry = BulletLine.parse(lines[index]) else { continue }
-            if entry.isOpenTask {
+            if entry.isPending {
                 carried.append(lines[index].trimmingCharacters(in: .whitespaces))
                 entry.bullet = .migrated
                 lines[index] = entry.rendered

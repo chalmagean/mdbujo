@@ -12,18 +12,19 @@ enum LineEditing {
     static func toggleDone(_ line: String) -> String {
         guard var parsed = BulletLine.parse(line) else { return line }
         switch parsed.bullet {
-        case .task: parsed.bullet = .done
+        case .task, .waiting: parsed.bullet = .done
         case .done: parsed.bullet = .task
         default: return line
         }
         return parsed.rendered
     }
 
-    /// Marks an open task as migrated `>` once it has been copied forward; undoes it on a `>` line.
+    /// Marks an open task (or waiting entry) as migrated `>` once it has been copied forward;
+    /// undoes it on a `>` line.
     static func toggleMigrated(_ line: String) -> String {
         guard var parsed = BulletLine.parse(line) else { return line }
         switch parsed.bullet {
-        case .task where !parsed.isCancelled: parsed.bullet = .migrated
+        case .task where !parsed.isCancelled, .waiting: parsed.bullet = .migrated
         case .migrated: parsed.bullet = .task
         default: return line
         }

@@ -56,6 +56,12 @@ struct SearchHit: Hashable {
     let line: String
 }
 
+/// Waiting entries that mention one person, or (with no person) those that mention no one.
+struct WaitingGroup: Equatable {
+    let person: String?
+    let entries: [SearchHit]
+}
+
 /// The journal on disk: plain Markdown files in a folder.
 ///
 ///     <chosen folder>/
@@ -332,6 +338,50 @@ final class JournalStore {
             return Person(name: name, pageCount: pageCounts[key] ?? 0)
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    // MARK: - Waiting
+
+    /// Open waiting entries (`~`) grouped by the people they mention, by name, newest pages
+    /// first within each. An entry mentioning two people is under both; those mentioning no
+    /// one come last, with no person.
+    func waiting() -> [WaitingGroup] {
+        let entries = waitingEntries()
+        guard !entries.isEmpty else { return [] }
+
+        // Each person's name as the People list spells it
+        let spelled = Dictionary(people().map { (Mentions.key($0.name), $0.name) }, uniquingKeysWith: { first, _ in first })
+
+        var byPerson: [String: [SearchHit]] = [:]
+        var mentioningNoOne: [SearchHit] = []
+        for entry in entries {
+            let keys = Set(Mentions.names(in: entry.line).map(Mentions.key))
+            if keys.isEmpty { mentioningNoOne.append(entry) }
+            keys.forEach { byPerson[$0, default: []].append(entry) }
+        }
+
+        var groups = byPerson
+            .map { key, entries in (name: spelled[key] ?? key, entries: entries) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map { WaitingGroup(person: $0.name, entries: $0.entries) }
+        if !mentioningNoOne.isEmpty { groups.append(WaitingGroup(person: nil, entries: mentioningNoOne)) }
+        return groups
+    }
+
+    /// How many open waiting entries the journal has.
+    func waitingCount() -> Int {
+        waitingEntries().count
+    }
+
+    private func waitingEntries() -> [SearchHit] {
+        var entries: [SearchHit] = []
+        for page in allPages() where exists(page) {
+            for (index, line) in read(page).components(separatedBy: "\n").enumerated()
+            where BulletLine.parse(line)?.bullet == .waiting {
+                entries.append(SearchHit(page: page, lineIndex: index, line: line))
+            }
+        }
+        return entries
     }
 
     /// Every page: days newest first, monthly logs, the future log, then collections.

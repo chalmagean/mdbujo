@@ -108,10 +108,12 @@ struct SidebarView: View {
 
     var body: some View {
         Group {
-            if model.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-                index
-            } else {
+            if !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                 searchResults
+            } else if model.isShowingWaiting {
+                waitingList
+            } else {
+                index
             }
         }
         .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search journal")
@@ -150,6 +152,21 @@ struct SidebarView: View {
                 row("Monthly Log", systemImage: "calendar", page: .monthly(model.today.yearMonth),
                     detail: model.today.yearMonth.title)
                 row("Future Log", systemImage: "calendar.badge.clock", page: .future)
+                Button { model.isShowingWaiting = true } label: {
+                    HStack {
+                        Label("Waiting", systemImage: "hourglass")
+                        Spacer()
+                        if model.waitingCount > 0 {
+                            Text("\(model.waitingCount)")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Everything you're waiting on others for (~)")
             }
 
             Section {
@@ -268,6 +285,47 @@ struct SidebarView: View {
             } else {
                 ForEach(model.searchResults, id: \.self) { hit in
                     hitButton(hit, showsPage: true)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    /// Open waiting entries, a section per person; clicking one opens its page at that line.
+    private var waitingList: some View {
+        List {
+            Section {
+                if model.waiting.isEmpty {
+                    Text("Nothing to wait for. Mark an entry with ~ (⌘4) when it's in someone else's hands.")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                HStack {
+                    Button { model.isShowingWaiting = false } label: {
+                        Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Back to the pages")
+                    Text("Waiting")
+                    Spacer()
+                }
+            }
+
+            ForEach(model.waiting, id: \.person) { group in
+                Section {
+                    ForEach(group.entries, id: \.self) { hit in
+                        hitButton(hit, showsPage: true)
+                    }
+                } header: {
+                    if let person = group.person {
+                        Button { model.showMentions(of: person) } label: {
+                            Label(person, systemImage: "person")
+                        }
+                        .buttonStyle(.plain)
+                        .help("Everything that mentions \(person)")
+                    } else {
+                        Text("No one mentioned")
+                    }
                 }
             }
         }
