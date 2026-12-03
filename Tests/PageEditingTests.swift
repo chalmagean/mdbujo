@@ -42,13 +42,18 @@ let pageEditingTests: [TestCase] = [
         expectEqual(backspace("A\n  • |"), "A\n  |")
         expectEqual(backspace("• A|"), nil)
     },
-    TestCase(name: "backspace in the indent removes what one Tab added") {
+    TestCase(name: "backspace removes what one Tab added") {
         expectEqual(backspace("A\n      |"), "A\n    |")
         expectEqual(backspace("    |• A"), "  |• A")
         expectEqual(backspace("```\n    |a\n```"), "```\n  |a\n```")
         expectEqual(backspace("A\n |"), nil)
         expectEqual(backspace("  \n|"), nil)
-        expectEqual(backspace("A  |"), nil)
+        expectEqual(backspace("X      |"), "X    |")
+        expectEqual(backspace("```\n• a  |\n```"), "```\n• a|\n```")
+        expectEqual(backspace("X |"), nil)
+        // On a bullet's line Tab indents, so spaces after the bullet were typed
+        expectEqual(backspace("• A  |"), nil)
+        expectEqual(backspace("•  |A"), nil)
     },
     TestCase(name: "a command changes the caret's line and keeps the caret in place") {
         expectEqual(result("A\n• B|b\nC") {
