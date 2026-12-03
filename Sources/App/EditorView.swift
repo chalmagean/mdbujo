@@ -127,6 +127,13 @@ struct EditorView: NSViewRepresentable {
             return true
         }
 
+        /// Code between backticks isn't prose: misspellings there aren't marked.
+        func textView(_ textView: NSTextView, shouldSetSpellingState value: Int,
+                      range affectedCharRange: NSRange) -> Int {
+            guard value != 0, InlineCode.isInCode(affectedCharRange, in: textView.string) else { return value }
+            return 0
+        }
+
         /// The caret skips over folded lines.
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange oldSelectedCharRange: NSRange,
                       toCharacterRange newSelectedCharRange: NSRange) -> NSRange {

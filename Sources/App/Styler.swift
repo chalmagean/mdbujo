@@ -319,7 +319,6 @@ enum Styler {
     private static let calendarDay = try! NSRegularExpression(pattern: "^(\\d{1,2}) (Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\b")
     private static let bold = try! NSRegularExpression(pattern: "\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*")
     private static let italic = try! NSRegularExpression(pattern: "(?<![*\\w])[*_](?=[^\\s*_])([^*_\\n]+?)(?<=\\S)[*_](?![*\\w])")
-    private static let code = try! NSRegularExpression(pattern: "`[^`\\n]+`")
     private static let strike = try! NSRegularExpression(pattern: "~~(?=\\S)(.+?)(?<=\\S)~~")
     private static let link = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
     private static let bareURL = try! NSRegularExpression(pattern: "(?<![(\\[])https?://[^\\s)]+")
@@ -357,9 +356,10 @@ enum Styler {
             marker(range.location, 2)
             marker(NSMaxRange(range) - 2, 2)
         }
-        each(code) { _, range in
+        for span in InlineCode.spans(in: line) {
             storage.addAttributes([.font: monoFont,
-                                   .backgroundColor: theme.text.withAlphaComponent(0.07)], range: range)
+                                   .backgroundColor: theme.text.withAlphaComponent(0.07)],
+                                  range: NSRange(location: lineRange.location + span.location, length: span.length))
         }
         each(link) { match, range in
             let urlString = (line as NSString).substring(with: match.range(at: 2))
