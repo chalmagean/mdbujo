@@ -9,7 +9,23 @@ extension NSAttributedString.Key {
     static let bujoFolded = NSAttributedString.Key("bujoFolded")
 }
 
-final class FoldingLayoutDelegate: NSObject, NSLayoutManagerDelegate {
+/// Leaves out the backgrounds of folded text, like inline code's: with no glyphs of its own to
+/// sit behind, AppKit would paint them over the last visible letter.
+final class FoldingLayoutManager: NSLayoutManager {
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
+                                          forCharacterRange charRange: NSRange, color: NSColor) {
+        // A selection can start in a fold and go on past it: only skip what's folded throughout
+        if let textStorage, charRange.length > 0, NSMaxRange(charRange) <= textStorage.length {
+            var folded = NSRange()
+            let value = textStorage.attribute(.bujoFolded, at: charRange.location,
+                                              longestEffectiveRange: &folded, in: charRange)
+            if value != nil, folded == charRange { return }
+        }
+        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+    }
+}
+
+final class FoldingLayoutDelegate:NSObject, NSLayoutManagerDelegate {
     /// Folded characters get no glyphs.
     func layoutManager(_ layoutManager: NSLayoutManager,
                        shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
