@@ -31,7 +31,8 @@ final class QuickCapture: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        guard let root = targetJournal else {
+        let targets = captureTargets
+        guard !targets.isEmpty else {
             NSApp.activate()
             let alert = NSAlert()
             alert.messageText = "Open a journal first"
@@ -55,8 +56,8 @@ final class QuickCapture: NSObject, NSWindowDelegate {
         panel.becomesKeyOnlyIfNeeded = false
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: QuickCaptureView(
-            journalName: JournalModel.displayName(for: root),
-            onSubmit: { [weak self] entry in self?.submit(entry, to: root) },
+            targets: targets,
+            onSubmit: { [weak self] entry, root in self?.submit(entry, to: root) },
             onCancel: { [weak self] in self?.close() }
         ))
 
@@ -78,9 +79,11 @@ final class QuickCapture: NSObject, NSWindowDelegate {
         close()
     }
 
-    /// The journal you typed in most recently.
-    private var targetJournal: URL? {
-        RecentJournals.mostRecent
+    /// The journals to offer, the default first: open ones by the window you used last, then recent ones.
+    private var captureTargets: [URL] {
+        let recent = RecentJournals.all.map { $0.standardizedFileURL.path }
+        return CaptureTargets.ordered(recent: recent, open: JournalModel.openPaths)
+            .map { URL(fileURLWithPath: $0) }
     }
 
     private func submit(_ entry: String, to root: URL) {
@@ -101,12 +104,17 @@ private final class CapturePanel: NSPanel {
 }
 
 private struct QuickCaptureView: View {
-    let journalName: String
-    let onSubmit: (String) -> Void
+    /// The journals to choose from, the default first.
+    let targets: [URL]
+    let onSubmit: (String, URL) -> Void
     let onCancel: () -> Void
 
     @State private var entry = ""
+    @State private var chosen = 0
     @FocusState private var focused: Bool
+
+    /// ⌘1–⌘9 pick a journal, so only the first nine get a shortcut.
+    private var shortcutCount: Int { min(targets.count, 9) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -114,16 +122,64 @@ private struct QuickCaptureView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 22))
                 .focused($focused)
-                .onSubmit { onSubmit(entry) }
+                .onSubmit { onSubmit(entry, targets[chosen]) }
                 .onExitCommand { onCancel() }
-            Text("\(journalName) · today   ·   plain text = task,  - note,  o event,  x done")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                journalMenu
+                Text("· today   ·   plain text = task,  - note,  o event,  x done")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
+        .background(journalShortcuts)
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         // Focus on the next run loop pass: on appear the panel isn't key yet, so focus would be dropped
         .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+
+    /// The journal the entry goes to; click to pick another.
+    private var journalMenu: some View {
+        Menu {
+            ForEach(targets.indices, id: \.self) { index in
+                Button {
+                    choose(index)
+                } label: {
+                    if index == chosen {
+                        Label(name(of: index), systemImage: "checkmark")
+                    } else {
+                        Text(name(of: index))
+                    }
+                }
+            }
+        } label: {
+            Text(name(of: chosen))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(shortcutCount > 1 ? "Choose the journal (⌘1–⌘\(shortcutCount))" : "The journal the entry goes to")
+    }
+
+    /// Hidden buttons that give ⌘1–⌘9 to the journals, in the menu's order.
+    private var journalShortcuts: some View {
+        ZStack {
+            ForEach(0..<shortcutCount, id: \.self) { index in
+                Button("") { choose(index) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+            }
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func name(of index: Int) -> String {
+        JournalModel.displayName(for: targets[index])
+    }
+
+    /// Picks a journal and puts the cursor back in the entry field.
+    private func choose(_ index: Int) {
+        chosen = index
+        focused = true
     }
 }

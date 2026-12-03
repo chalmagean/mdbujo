@@ -66,6 +66,11 @@ final class JournalModel: ObservableObject {
         live[root.standardizedFileURL.path]?.model
     }
 
+    /// Paths of the journals open in a window.
+    static var openPaths: Set<String> {
+        Set(live.filter { $0.value.model != nil }.keys)
+    }
+
     static func flushAll() {
         live.values.forEach { $0.model?.flush() }
     }

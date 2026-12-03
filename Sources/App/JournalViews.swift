@@ -27,6 +27,7 @@ struct JournalWindow: View {
 
 struct JournalView: View {
     @StateObject private var model: JournalModel
+    @Environment(\.controlActiveState) private var controlActiveState
     private let ticker = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     init(root: URL) {
@@ -64,6 +65,10 @@ struct JournalView: View {
             model.flush()
         }
         .onDisappear { model.flush() }
+        // The journal window you're in becomes the default target for quick capture
+        .onChange(of: controlActiveState, initial: true) { _, state in
+            if state == .key { RecentJournals.add(model.store.root) }
+        }
     }
 
     @ToolbarContentBuilder
