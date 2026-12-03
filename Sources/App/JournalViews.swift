@@ -5,7 +5,6 @@ import SwiftUI
 struct JournalWindow: View {
     @Binding var path: String?
     @Environment(\.openWindow) private var openWindow
-    private static var didAutoOpen = false
 
     var body: some View {
         Group {
@@ -19,16 +18,11 @@ struct JournalWindow: View {
         }
         .themedWindow()
         .onAppear {
-            // The first window of a launch reopens the journals open at quit (or the last one):
-            // this window takes the backmost, and each one opened after it lands in front
-            if path == nil, !JournalWindow.didAutoOpen {
-                let paths = WindowSession.session.pathsToReopen(mostRecent: RecentJournals.mostRecent?.path)
-                if let first = paths.first {
-                    path = first
-                    paths.dropFirst().forEach { openWindow(id: "journal", value: $0) }
-                }
+            // The launch window already shows the backmost journal open at quit (the window
+            // group's default value); the others open after it, each landing in front
+            for other in WindowSession.takeRemainingLaunchPaths() {
+                openWindow(id: "journal", value: Optional(other))
             }
-            JournalWindow.didAutoOpen = true
         }
     }
 }

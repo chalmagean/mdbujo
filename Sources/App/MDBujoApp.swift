@@ -6,8 +6,13 @@ struct MDBujoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup("MDBujo", id: "journal", for: String.self) { $path in
+        // A window's value is its journal's folder, or nil for the welcome screen. The window
+        // opened at launch starts on a journal from the last session, so it opens in that
+        // journal's place instead of first appearing empty in the middle
+        WindowGroup("MDBujo", id: "journal", for: String?.self) { $path in
             JournalWindow(path: $path)
+        } defaultValue: {
+            MainActor.assumeIsolated { WindowSession.takeLaunchPath() }
         }
         .defaultSize(width: 1100, height: 760)
         // The app reopens its journals itself (WindowSession), whatever macOS's "close windows
@@ -30,12 +35,12 @@ struct JournalCommands: Commands {
             Button("New Window") { openWindow(id: "journal") }
                 .keyboardShortcut("n")
             Button("Open Journal Folder…") {
-                if let root = RecentJournals.chooseFolder() { openWindow(id: "journal", value: root.path) }
+                if let root = RecentJournals.chooseFolder() { openWindow(id: "journal", value: Optional(root.path)) }
             }
             .keyboardShortcut("o")
             Menu("Open Recent") {
                 ForEach(RecentJournals.all, id: \.self) { root in
-                    Button(JournalModel.displayName(for: root)) { openWindow(id: "journal", value: root.path) }
+                    Button(JournalModel.displayName(for: root)) { openWindow(id: "journal", value: Optional(root.path)) }
                 }
             }
             Divider()
