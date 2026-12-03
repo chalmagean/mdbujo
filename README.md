@@ -2,6 +2,8 @@
 
 A native macOS bullet journal that stores everything as plain Markdown files.
 
+It's also folder based so you can easily keep multiple separate journals.
+
 ![MDBujo showing a day's log with tasks, events and notes](docs/screenshot.png)
 
 ## Build & run
@@ -30,17 +32,17 @@ Acme Corp/
 
 ## Symbols
 
-| Type | Write | Shortcut | Type `x ` to get |
-|---|---|---|---|
-| Task | `• Call the accountant` | ⌘1 | `. ` |
-| Done | `× Call the accountant` | ⌘D or click the bullet | `x ` |
-| Migrated | `> Call the accountant` | ⌘> (⇧⌘.) | `> ` (as is) |
-| Scheduled | `< Renew domain → 2027-01-15` | ⌘⇧S | `< ` (as is) |
-| Cancelled | `• ~~Old idea~~` | ⌘⇧X | |
-| Event | `○ 14:00 Dentist` | ⌘2 | `o ` |
-| Note | `– Meeting moved to Friday` | ⌘3 | `- ` |
-| Priority | `* • Important task` | ⌥⌘1 | `* . ` |
-| Inspiration | `! – Big idea` | ⌥⌘2 | `! - ` |
+| Type        | Write                         | Shortcut               | Type `x ` to get |
+| ----------- | ----------------------------- | ---------------------- | ---------------- |
+| Task        | `• Call the accountant`       | ⌘1                     | `. `             |
+| Done        | `× Call the accountant`       | ⌘D or click the bullet | `x `             |
+| Migrated    | `> Call the accountant`       | ⌘> (⇧⌘.)               | `> ` (as is)     |
+| Scheduled   | `< Renew domain → 2027-01-15` | ⌘⇧S                    | `< ` (as is)     |
+| Cancelled   | `• ~~Old idea~~`              | ⌘⇧X                    |                  |
+| Event       | `○ 14:00 Dentist`             | ⌘2                     | `o `             |
+| Note        | `– Meeting moved to Friday`   | ⌘3                     | `- `             |
+| Priority    | `* • Important task`          | ⌥⌘1                    | `* . `           |
+| Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `           |
 
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
@@ -57,15 +59,15 @@ Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are st
 
 ## Navigation
 
-| Go to | Shortcut |
-|---|---|
-| Today | ⌘T |
-| Previous / next day | ⌥⌘← / ⌥⌘→ |
-| Monthly log | ⇧⌘M |
-| Future log | ⇧⌘L |
-| New collection | ⇧⌘N |
-| Any day | the calendar in the sidebar |
-| Anything in the journal | the sidebar search |
+| Go to                   | Shortcut                    |
+| ----------------------- | --------------------------- |
+| Today                   | ⌘T                          |
+| Previous / next day     | ⌥⌘← / ⌥⌘→                   |
+| Monthly log             | ⇧⌘M                         |
+| Future log              | ⇧⌘L                         |
+| New collection          | ⇧⌘N                         |
+| Any day                 | the calendar in the sidebar |
+| Anything in the journal | the sidebar search          |
 
 **Quick capture:** ⌃⌥B from any app adds an entry to today's page. It goes to the journal window you
 used last; pick another from the journal menu under the field, or with ⌘1–⌘9. Start the entry
