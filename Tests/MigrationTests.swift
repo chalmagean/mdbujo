@@ -86,6 +86,11 @@ let migrationTests: [TestCase] = [
         expectEqual(Migration.openTaskCount(in: source), 3)
         expectEqual(Migration.openTaskCount(in: "# Day\n\n× done\n"), 0)
     },
+    TestCase(name: "open tasks can be counted in one section only") {
+        let monthly = "# December 2026\n\n## Calendar\n\n• not a task list\n\n## Tasks\n\n• a\n  • nested\n× done\n~ theirs\n\n## Notes\n\n• elsewhere\n"
+        expectEqual(Migration.openTaskCount(in: monthly, underHeading: "## Tasks"), 2)
+        expectEqual(Migration.openTaskCount(in: "# December 2026\n\n• loose\n", underHeading: "## Tasks"), 0)
+    },
     TestCase(name: "insert places lines right after the title heading") {
         let today = "# Wednesday\n\n– existing\n"
         expectEqual(Migration.insert(["• a", "• b"], into: today),

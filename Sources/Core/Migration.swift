@@ -53,6 +53,15 @@ enum Migration {
         text.components(separatedBy: "\n").count { BulletLine.parse($0)?.isOpenTask == true }
     }
 
+    /// How many open tasks sit in one section of a page: from `heading` to the next heading.
+    /// None when the page has no such heading.
+    static func openTaskCount(in text: String, underHeading heading: String) -> Int {
+        let lines = text.components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == heading }) else { return 0 }
+        let section = lines[(start + 1)...].prefix { !$0.hasPrefix("#") }
+        return section.count { BulletLine.parse($0)?.isOpenTask == true }
+    }
+
     /// Inserts lines at the top of a section: under `heading` (added at the end if missing),
     /// or, with no heading given, right after the page's `# ` title (or at the very top).
     static func insert(_ newLines: [String], into text: String, underHeading heading: String? = nil) -> String {
