@@ -10,6 +10,9 @@ struct MDBujoApp: App {
             JournalWindow(path: $path)
         }
         .defaultSize(width: 1100, height: 760)
+        // The app reopens its journals itself (WindowSession), whatever macOS's "close windows
+        // when quitting" setting is; SwiftUI restoring them too would open them twice
+        .restorationBehavior(.disabled)
         .commands { JournalCommands() }
 
         Settings {
@@ -99,6 +102,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Theme.applyAppearance()
         QuickCapture.shared.registerHotKey()
+    }
+
+    /// Records the open journals before anything closes, so they all come back at the next launch.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { WindowSession.saveOpenJournals() }
+        return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
