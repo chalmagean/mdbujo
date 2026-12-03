@@ -80,4 +80,42 @@ let waitingTests: [TestCase] = [
         expectEqual(store.waitingCount(), 2)
         expectEqual(JournalStore(root: makeTempDir()).waiting(), [])
     },
+
+    // MARK: - The waiting page
+
+    TestCase(name: "the waiting page has a heading per person with their entries under it") {
+        let contract = SearchHit(page: .daily(dec1), lineIndex: 2, line: "~ Contract from @Mike")
+        let joint = SearchHit(page: .daily(dec2), lineIndex: 3, line: "  ~ Joint reply from @Ana and @Mike")
+        let parcel = SearchHit(page: .daily(dec2), lineIndex: 4, line: "~ Parcel")
+        let page = WaitingPage(groups: [
+            WaitingGroup(person: "Ana", entries: [joint]),
+            WaitingGroup(person: "Mike", entries: [joint, contract]),
+            WaitingGroup(person: nil, entries: [parcel]),
+        ])
+
+        // Entries lose their indent: nesting from the source page means nothing here
+        expectEqual(page.text, """
+        # Waiting
+
+        ## @Ana
+
+        ~ Joint reply from @Ana and @Mike
+
+        ## @Mike
+
+        ~ Joint reply from @Ana and @Mike
+        ~ Contract from @Mike
+
+        ## No one mentioned
+
+        ~ Parcel
+
+        """)
+        expectEqual(page.entries, [4: joint, 8: joint, 9: contract, 13: parcel])
+    },
+    TestCase(name: "an empty waiting page says how to add an entry") {
+        let page = WaitingPage(groups: [])
+        expectEqual(page.text, "# Waiting\n\nNothing to wait for. Mark an entry with ~ (⌘4) when it's in someone else's hands.\n")
+        expectEqual(page.entries, [:])
+    },
 ]
