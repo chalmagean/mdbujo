@@ -62,8 +62,8 @@ struct JournalView: View {
         // The window behind the toolbar and around the columns takes the page colour
         .containerBackground(theme.isSystem ? AnyShapeStyle(.windowBackground) : AnyShapeStyle(Color(theme.background)),
                              for: .window)
-        .navigationTitle(model.name)
-        .navigationSubtitle(subtitle)
+        // The journal's name heads the sidebar; the title bar names what's open
+        .navigationTitle(title)
         .focusedSceneObject(model)
         .sheet(item: $model.pendingSchedule) { pending in
             ScheduleSheet(model: model, pending: pending)
@@ -102,8 +102,8 @@ struct JournalView: View {
         }
     }
 
-    /// What the window's subtitle names: the open page, or what's listed in its place.
-    private var subtitle: String {
+    /// What the window's title names: the open page, or what's listed in its place.
+    private var title: String {
         switch model.listing {
         case .waiting: return "Waiting"
         case .search: return model.searchedPerson.map(Mentions.written) ?? "Search"
@@ -203,6 +203,7 @@ struct SidebarView: View {
 
     var body: some View {
         index
+        .safeAreaInset(edge: .top, spacing: 0) { journalName }
         .safeAreaInset(edge: .bottom) { calendar }
         .alert("New Collection", isPresented: $model.isCreatingCollection) {
             TextField("Name", text: $newCollectionName)
@@ -365,6 +366,19 @@ struct SidebarView: View {
     private var groupedDays: [(month: YearMonth, days: [Day])] {
         let groups = Dictionary(grouping: model.days, by: \.yearMonth)
         return groups.keys.sorted(by: >).map { (month: $0, days: groups[$0]!.sorted(by: >)) }
+    }
+
+    /// The journal's name, heading the sidebar; hovering shows the folder it lives in.
+    private var journalName: some View {
+        Text(model.name)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+            .help(model.store.root.path)
     }
 
     /// A month calendar for jumping to any day; it fills the sidebar's width.
