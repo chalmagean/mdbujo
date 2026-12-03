@@ -89,3 +89,27 @@ struct HeadingLevelRow: View {
         .onChange(of: weight) { announceChange() }
     }
 }
+
+/// The page background and the size of its grid.
+struct PaperControls: View {
+    @AppStorage(Paper.styleKey) private var style = PaperStyle.plain.rawValue
+    @AppStorage(Paper.sizeKey) private var size = Paper.defaultSize
+
+    var body: some View {
+        Picker("Background", selection: $style) {
+            ForEach(PaperStyle.allCases) { Text($0.title).tag($0.rawValue) }
+        }
+        .onChange(of: style) { announceChange() }
+        Picker("Grid size", selection: $size) {
+            Text("Small").tag(20.0)
+            Text("Medium").tag(24.0)
+            Text("Large").tag(28.0)
+        }
+        .disabled(style == PaperStyle.plain.rawValue)
+        .onChange(of: size) { announceChange() }
+        Text("With a grid, every line and column snaps to it, like writing in a dotted notebook.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

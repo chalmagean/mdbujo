@@ -179,6 +179,22 @@ enum TextSize {
     }
 }
 
+/// The gap between lines, in points at the standard text size; it grows with the text.
+enum LineSpacing {
+    static let key = "text.lineSpacing"
+    static let range: ClosedRange<Double> = 0...14
+    #if os(macOS)
+    static let standard: Double = 3
+    #else
+    static let standard: Double = 6
+    #endif
+
+    static var current: Double {
+        let stored = UserDefaults.standard.object(forKey: key) as? Double ?? standard
+        return min(max(stored, range.lowerBound), range.upperBound)
+    }
+}
+
 // MARK: - Headings
 
 /// How heavy a heading's font is, as offered in Settings.

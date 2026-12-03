@@ -10,8 +10,20 @@ struct PageEditor: UIViewRepresentable {
     func updateUIView(_ textView: PageTextView, context: Context) { context.coordinator.loadIfNeeded() }
 }
 
-/// Draws the panels behind code blocks.
-private final class PageLayoutManager: NSLayoutManager {
+/// Draws the panels behind code blocks, and centres text in the paper's rows.
+private final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
+    func layoutManager(_ layoutManager: NSLayoutManager,
+                       shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>,
+                       lineFragmentUsedRect: UnsafeMutablePointer<CGRect>,
+                       baselineOffset: UnsafeMutablePointer<CGFloat>,
+                       in textContainer: NSTextContainer,
+                       forGlyphRange glyphRange: NSRange) -> Bool {
+        guard let baseline = paperBaseline(lineHeight: lineFragmentRect.pointee.height, glyphRange: glyphRange)
+        else { return false }
+        baselineOffset.pointee = baseline
+        return true
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         if let container = textContainers.first {
             GitHubColors.background.setFill()
@@ -23,13 +35,26 @@ private final class PageLayoutManager: NSLayoutManager {
     }
 }
 
+/// The grid behind the text. Its top edge is always on a row.
+private final class PaperView: UIView {
+    /// Where the text's first column starts.
+    var columnX: CGFloat = 0
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        Paper.draw(in: rect, origin: CGPoint(x: columnX, y: 0), hairline: 1 / traitCollection.displayScale, context: context)
+    }
+}
+
 final class PageTextView: UITextView {
+    private let paper = PaperView()
     private var lastHeight: CGFloat = 0
 
     static func make() -> PageTextView {
         // The shared styling needs TextKit 1, so its parts are put together by hand
         let storage = NSTextStorage()
         let layoutManager = PageLayoutManager()
+        layoutManager.delegate = layoutManager
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
@@ -38,6 +63,11 @@ final class PageTextView: UITextView {
 
         let textView = PageTextView(frame: .zero, textContainer: container)
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 40, right: 16)
+        textView.paper.columnX = textView.textContainerInset.left
+        textView.paper.backgroundColor = .clear
+        textView.paper.contentMode = .redraw
+        textView.paper.isUserInteractionEnabled = false
+        textView.insertSubview(textView.paper, at: 0)
         textView.applyTheme()
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
@@ -55,11 +85,36 @@ final class PageTextView: UITextView {
         tintColor = theme.isSystem ? nil : theme.accent
         linkTextAttributes = [.foregroundColor: theme.link]
         typingAttributes = Styler.baseAttributes
+        paper.setNeedsDisplay()
+        setNeedsLayout()
+    }
+
+    /// Keeps the paper behind what's on screen. It moves by whole rows, so scrolling never redraws it.
+    private func placePaper() {
+        paper.isHidden = Paper.grid == nil
+        guard let grid = Paper.grid else { return }
+        let top = textContainerInset.top
+        let firstRow = ((bounds.minY - top) / grid).rounded(.down) - 1
+        paper.frame = CGRect(x: 0, y: top + firstRow * grid, width: bounds.width, height: bounds.height + grid * 3)
+    }
+
+    /// The room around a line counts as part of it, but the caret should only be as tall as the text.
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var caret = super.caretRect(for: position)
+        if Paper.grid != nil {
+            // Centred in its row, like the text
+            let index = min(offset(from: beginningOfDocument, to: position), textStorage.length - 1)
+            let font = index < 0 ? nil : textStorage.attribute(.font, at: index, effectiveRange: nil) as? UIFont
+            return caret.insetBy(dx: 0, dy: max(0, caret.height - (font ?? Styler.bodyFont).lineHeight) / 2)
+        }
+        caret.size.height = min(caret.height, max(Styler.bodyFont.lineHeight, caret.height - Styler.lineSpacing))
+        return caret
     }
 
     /// When the keyboard takes part of the page, the caret stays in view.
     override func layoutSubviews() {
         super.layoutSubviews()
+        placePaper()
         if bounds.height < lastHeight, isFirstResponder {
             DispatchQueue.main.async { self.scrollRangeToVisible(self.selectedRange) }
         }
