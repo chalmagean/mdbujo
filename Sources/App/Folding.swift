@@ -75,6 +75,13 @@ extension BujoTextView {
         return range
     }
 
+    /// Whether `toggleFold` would do anything: the line is folded, or has lines nested under it.
+    func canFold(lineRange: NSRange) -> Bool {
+        if foldedRange(at: NSMaxRange(lineRange)) != nil { return true }
+        let rest = text.substring(from: lineRange.location).components(separatedBy: "\n")
+        return Outline.childCount(of: 0, in: rest) > 0
+    }
+
     /// Folds or unfolds the lines nested under the line at `lineRange` (its text, without the
     /// line break). Returns false when there is nothing nested to fold.
     @discardableResult

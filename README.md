@@ -35,7 +35,7 @@ Acme Corp/
 | Type        | Write                         | Shortcut               | Type `x ` to get |
 | ----------- | ----------------------------- | ---------------------- | ---------------- |
 | Task        | `• Call the accountant`       | ⌘1                     | `. `             |
-| Done        | `× Call the accountant`       | ⌘D or click the bullet | `x `             |
+| Done        | `× Call the accountant`       | ⌘D or ⌥-click the bullet | `x `             |
 | Migrated    | `> Call the accountant`       | ⌘> (⇧⌘.)               | `> ` (as is)     |
 | Scheduled   | `< Renew domain → 2027-01-15` | ⌘⇧S                    | `< ` (as is)     |
 | Cancelled   | `• ~~Old idea~~`              | ⌘⇧X                    |                  |

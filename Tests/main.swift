@@ -1,7 +1,7 @@
 import Foundation
 
 let allTests: [TestCase] =
-    bulletLineTests + lineEditingTests + outlineTests + migrationTests + calendarTests + futureLogTests + storeTests + captureTargetsTests
+    bulletLineTests + lineEditingTests + outlineTests + migrationTests + calendarTests + futureLogTests + storeTests + captureTargetsTests + scheduleTargetTests
 
 var ran = 0
 for test in allTests {

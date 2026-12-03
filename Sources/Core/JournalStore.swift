@@ -28,6 +28,26 @@ enum ScheduleTarget: Equatable {
         case .month(let month): return month.title
         }
     }
+
+    /// Reads a label back: "2027-01-15" or "January 2027".
+    init?(label: String) {
+        if let day = Day(id: label) {
+            self = .day(day)
+        } else if let month = YearMonth(title: label) {
+            self = .month(month)
+        } else {
+            return nil
+        }
+    }
+
+    /// Where an entry such as "< Renew the domain → 2027-01-15" points, and the label's range in the line.
+    static func pointed(in line: String) -> (target: ScheduleTarget, range: NSRange)? {
+        guard BulletLine.parse(line) != nil,
+              let arrow = line.range(of: " → ", options: .backwards) else { return nil }
+        let label = line[arrow.upperBound...]
+        guard let target = ScheduleTarget(label: String(label)) else { return nil }
+        return (target, NSRange(label.startIndex..<label.endIndex, in: line))
+    }
 }
 
 struct SearchHit: Hashable {
@@ -208,6 +228,14 @@ final class JournalStore {
     }
 
     // MARK: - Scheduling and capture
+
+    /// The page a scheduled task lands on: the day, the month's log if it has started, or the future log.
+    func page(for target: ScheduleTarget) -> Page {
+        switch target {
+        case .day(let day): return .daily(day)
+        case .month(let month): return exists(.monthly(month)) ? .monthly(month) : .future
+        }
+    }
 
     /// Puts task lines on a future day's page, the month's log if it has started, or the future log.
     func schedule(_ lines: [String], to target: ScheduleTarget) throws {

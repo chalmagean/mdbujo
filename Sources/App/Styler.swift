@@ -324,7 +324,8 @@ enum Styler {
     private static let link = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
     private static let bareURL = try! NSRegularExpression(pattern: "(?<![(\\[])https?://[^\\s)]+")
     private static let tag = try! NSRegularExpression(pattern: "(?<=^|\\s)#[\\p{L}][\\p{L}\\p{N}_-]*")
-    private static let migratedTarget = try! NSRegularExpression(pattern: " → \\S+$")
+    /// Links on a scheduled task's target ("→ 2027-01-15") use this scheme; the editor opens the page.
+    static let scheduleTargetScheme = "mdbujo-target"
 
     private static func styleInline(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
         let local = NSRange(location: 0, length: (line as NSString).length)
@@ -374,8 +375,14 @@ enum Styler {
         each(tag) { _, range in
             storage.addAttributes([.foregroundColor: theme.tag, .font: boldFont], range: range)
         }
-        each(migratedTarget) { _, range in
-            storage.addAttribute(.foregroundColor, value: theme.migrated.withAlphaComponent(0.8), range: range)
+        if let pointed = ScheduleTarget.pointed(in: line) {
+            let range = NSRange(location: lineRange.location + pointed.range.location, length: pointed.range.length)
+            var components = URLComponents()
+            components.scheme = scheduleTargetScheme
+            components.path = pointed.target.label
+            if let url = components.url {
+                storage.addAttribute(.link, value: url, range: range)
+            }
         }
     }
 }

@@ -134,6 +134,15 @@ struct EditorView: NSViewRepresentable {
                 ?? newSelectedCharRange
         }
 
+        /// A scheduled task's "→ 2027-01-15" opens that page; other links open as usual.
+        @MainActor
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let url = link as? URL, url.scheme == Styler.scheduleTargetScheme,
+                  let target = ScheduleTarget(label: url.path) else { return false }
+            model.open(target)
+            return true
+        }
+
         @MainActor
         func textDidChange(_ notification: Notification) {
             guard !isLoading, let textView else { return }
@@ -314,13 +323,13 @@ final class BujoTextView: NSTextView {
         super.deleteBackward(sender)
     }
 
-    /// Clicking a task's bullet toggles it done; ⌥-clicking any bullet folds what's nested under it.
+    /// Clicking a bullet folds what's nested under it; ⌥-clicking a task's bullet toggles it done.
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if event.clickCount == 1, let hit = bulletHit(at: point) {
-            if event.modifierFlags.contains(.option) {
+            if !event.modifierFlags.contains(.option) {
                 if toggleFold(lineRange: hit.line) { return }
-            } else if hit.bullet == .task || hit.bullet == .done {
+            } else if hit.bullet.togglesDone {
                 let caret = selectedRange()
                 setSelectedRange(NSRange(location: hit.index, length: 0))
                 transformSelectedLines(LineEditing.toggleDone)
@@ -363,7 +372,7 @@ final class BujoTextView: NSTextView {
 
     // MARK: - Cursor over bullets
 
-    /// Bullets are clickable (done) and ⌥-clickable (fold): show a pointing hand over them
+    /// Bullets are clickable (fold) and ⌥-clickable (done): show a pointing hand over them
     /// instead of the I-beam, or the column-selection crosshair while ⌥ is held.
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
@@ -380,12 +389,16 @@ final class BujoTextView: NSTextView {
         updateBulletCursor()
     }
 
+    /// The hand shows only where a click does something: a bullet with lines nested under it
+    /// (fold), or with ⌥ held, a task's bullet (done).
     private func updateBulletCursor() {
         guard let window else { return }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        if visibleRect.contains(point), bulletHit(at: point) != nil {
-            NSCursor.pointingHand.set()
-        }
+        guard visibleRect.contains(point), let hit = bulletHit(at: point) else { return }
+        let clickable = NSEvent.modifierFlags.contains(.option)
+            ? hit.bullet.togglesDone
+            : canFold(lineRange: hit.line)
+        if clickable { NSCursor.pointingHand.set() }
     }
 
     /// The bullet symbol under `point`, with its line (text only, no line break).
@@ -441,4 +454,9 @@ final class BujoTextView: NSTextView {
             self.transformSelectedLines { LineEditing.markScheduled($0, target: target.label) }
         }
     }
+}
+
+private extension Bullet {
+    /// Whether ⌥-clicking the bullet toggles it done: only tasks can be done.
+    var togglesDone: Bool { self == .task || self == .done }
 }

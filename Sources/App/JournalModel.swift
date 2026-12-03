@@ -84,6 +84,9 @@ final class JournalModel: ObservableObject {
 
     func goToday() { open(.daily(today)) }
 
+    /// Follows a scheduled task to the page it was sent to.
+    func open(_ target: ScheduleTarget) { open(store.page(for: target)) }
+
     func goToDay(offset: Int) {
         guard case .daily(let day) = page else {
             open(.daily(today.adding(days: offset)))
@@ -260,11 +263,7 @@ final class JournalModel: ObservableObject {
         pendingSchedule = nil
 
         // The editor's copy of this page would overwrite what we add to the file
-        let destination: Page
-        switch target {
-        case .day(let day): destination = .daily(day)
-        case .month(let month): destination = store.exists(.monthly(month)) ? .monthly(month) : .future
-        }
+        let destination = store.page(for: target)
         guard destination != page else {
             errorMessage = "That task is already on \(page.title). Pick another day or month."
             return
