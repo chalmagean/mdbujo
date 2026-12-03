@@ -63,7 +63,7 @@ enum Styler {
     }
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
-        [.font: bodyFont, .foregroundColor: Theme.current.text, .paragraphStyle: paragraph()]
+        [.font: bodyFont, .foregroundColor: Theme.current.text, .paragraphStyle: plainParagraph(level: 0)]
     }
 
     /// A paragraph style. On a grid, lines are exactly `rows` grid rows tall with no extra spacing,
@@ -139,8 +139,25 @@ enum Styler {
             styleBullet(storage, lineRange: lineRange, bullet: bullet)
         } else if let match = calendarDay.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) {
             styleCalendarLine(storage, lineRange: lineRange, match: match)
+        } else {
+            stylePlain(storage, lineRange: lineRange, line: line)
         }
         styleInline(storage, lineRange: lineRange, line: line)
+    }
+
+    // MARK: - Plain text
+
+    /// Plain text lines up with the text of bullets at the same level.
+    private static func plainParagraph(level: Int) -> NSParagraphStyle {
+        let x = bulletTextX(level: level)
+        return paragraph(headIndent: x, firstLineHeadIndent: x)
+    }
+
+    private static func stylePlain(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
+        let indent = line.prefix { $0 == " " || $0 == "\t" }
+        guard !indent.isEmpty else { return }
+        zeroWidthIndent(storage, location: lineRange.location, length: indent.utf16.count)
+        storage.addAttribute(.paragraphStyle, value: plainParagraph(level: indentWidth(of: line) / 2), range: lineRange)
     }
 
     // MARK: - Headings
