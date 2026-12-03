@@ -15,6 +15,13 @@ struct MDBujoApp: App {
             MainActor.assumeIsolated { WindowSession.takeLaunchPath() }
         }
         .defaultSize(width: 1100, height: 760)
+        // A journal window is created where it was last time, before it's shown
+        .defaultWindowPlacement { _, _ in
+            guard let place = MainActor.assumeIsolated({ WindowSession.nextPlacement() }) else {
+                return WindowPlacement()
+            }
+            return WindowPlacement(place.origin, size: place.size)
+        }
         // The app reopens its journals itself (WindowSession), whatever macOS's "close windows
         // when quitting" setting is; SwiftUI restoring them too would open them twice
         .restorationBehavior(.disabled)
@@ -35,12 +42,12 @@ struct JournalCommands: Commands {
             Button("New Window") { openWindow(id: "journal") }
                 .keyboardShortcut("n")
             Button("Open Journal Folder…") {
-                if let root = RecentJournals.chooseFolder() { openWindow(id: "journal", value: Optional(root.path)) }
+                if let root = RecentJournals.chooseFolder() { openJournal(root) }
             }
             .keyboardShortcut("o")
             Menu("Open Recent") {
                 ForEach(RecentJournals.all, id: \.self) { root in
-                    Button(JournalModel.displayName(for: root)) { openWindow(id: "journal", value: Optional(root.path)) }
+                    Button(JournalModel.displayName(for: root)) { openJournal(root) }
                 }
             }
             Divider()
@@ -93,6 +100,13 @@ struct JournalCommands: Commands {
         CommandGroup(after: .help) {
             Button("Quick Capture  ⌃⌥B") { QuickCapture.shared.show() }
         }
+    }
+
+    /// Opens a journal in a window of its own, created where that journal's window was last time
+    /// (or brings its window to the front, if it's open already).
+    private func openJournal(_ root: URL) {
+        WindowSession.expectWindow(for: root.path)
+        openWindow(id: "journal", value: Optional(root.path))
     }
 
     /// A menu item that sends an editor action to whichever text view has focus.
