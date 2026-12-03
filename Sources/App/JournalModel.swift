@@ -315,7 +315,7 @@ final class JournalModel: ObservableObject {
 
     /// Lists the lines that mention a person, in the sidebar.
     func showMentions(of name: String) {
-        searchText = "@" + name
+        searchText = Mentions.written(name)
     }
 
     /// The person the sidebar is filtered to, when the search is just "@Name".

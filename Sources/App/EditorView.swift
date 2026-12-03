@@ -288,6 +288,57 @@ final class BujoTextView: NSTextView {
             }
         }
         super.insertText(insertString, replacementRange: replacementRange)
+        suggestMentions()
+    }
+
+    // MARK: - Mention suggestions
+
+    /// Set while a picked name goes in, so inserting it doesn't open the suggestions again.
+    private var isInsertingMention = false
+
+    /// The mention being typed just before the caret ("@Mi|" or "@[Mike L|"), and where it is.
+    private var partialMention: (mention: PartialMention, range: NSRange)? {
+        let caret = selectedRange()
+        guard caret.length == 0, !hasMarkedText() else { return nil }
+        return partialMention(endingAt: caret.location)
+    }
+
+    private func partialMention(endingAt end: Int) -> (mention: PartialMention, range: NSRange)? {
+        let line = lineRange(at: end)
+        let before = nsString.substring(with: NSRange(location: line.location, length: end - line.location))
+        guard let mention = Mentions.partial(beforeCaret: before) else { return nil }
+        let length = (mention.typed as NSString).length
+        return (mention, NSRange(location: end - length, length: length))
+    }
+
+    /// Opens the suggestions list when the caret is in a mention that matches someone.
+    private func suggestMentions() {
+        guard !isInsertingMention, let model, let partial = partialMention,
+              !Mentions.suggestions(for: partial.mention.name, among: model.people).isEmpty
+        else { return }
+        complete(nil)
+    }
+
+    /// In a mention, completion replaces all of it from the "@", so a pick can add brackets
+    /// ("@Mi" → "@[Mike Lee]"); the default word range would stop at the "@" or a space.
+    override var rangeForUserCompletion: NSRange {
+        partialMention?.range ?? super.rangeForUserCompletion
+    }
+
+    override func completions(forPartialWordRange charRange: NSRange,
+                              indexOfSelectedItem index: UnsafeMutablePointer<Int>) -> [String]? {
+        guard let model, let partial = partialMention(endingAt: NSMaxRange(charRange)), partial.range == charRange
+        else { return super.completions(forPartialWordRange: charRange, indexOfSelectedItem: index) }
+        // Nothing preselected: typing on keeps exactly what was typed, ↓ and Return pick a name
+        index.pointee = -1
+        return Mentions.suggestions(for: partial.mention.name, among: model.people).map(Mentions.written)
+    }
+
+    override func insertCompletion(_ word: String, forPartialWordRange charRange: NSRange,
+                                   movement: Int, isFinal flag: Bool) {
+        isInsertingMention = true
+        defer { isInsertingMention = false }
+        super.insertCompletion(word, forPartialWordRange: charRange, movement: movement, isFinal: flag)
     }
 
     /// Pasted Markdown checkboxes (`- [ ] task`, `- [x] done`) arrive as BuJo bullets.
@@ -329,6 +380,7 @@ final class BujoTextView: NSTextView {
             }
         }
         super.deleteBackward(sender)
+        suggestMentions()
     }
 
     /// Clicking a bullet folds what's nested under it; ⌥-clicking a task's bullet toggles it done.

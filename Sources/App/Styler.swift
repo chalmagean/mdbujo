@@ -377,10 +377,11 @@ enum Styler {
         each(tag) { _, range in
             storage.addAttributes([.foregroundColor: theme.tag, .font: boldFont], range: range)
         }
-        each(Mentions.regex) { match, range in
+        for mention in Mentions.matches(in: line) {
+            let range = NSRange(location: lineRange.location + mention.range.location, length: mention.range.length)
             var components = URLComponents()
             components.scheme = personScheme
-            components.path = (line as NSString).substring(with: match.range(at: 1))
+            components.path = mention.name
             storage.addAttribute(.font, value: boldFont, range: range)
             if let url = components.url {
                 storage.addAttribute(.link, value: url, range: range)
