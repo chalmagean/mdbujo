@@ -1,9 +1,12 @@
 import Foundation
 
+/// How much of a synced file is on this device. Outdated: an older version than iCloud has.
+enum DownloadState { case missing, outdated, current }
+
 /// What the journal needs to know about files that are synced between devices.
 protocol CloudFiles {
-    /// Whether the file's contents are on this device.
-    func isDownloaded(_ url: URL) -> Bool
+    func downloadState(of url: URL) -> DownloadState
+    /// Asks for the file's newest version, without waiting for it.
     func startDownload(_ url: URL)
     /// Other devices' versions of the file that lost out to the current one.
     func conflictVersions(of url: URL) -> [ConflictVersion]
@@ -19,9 +22,13 @@ struct ConflictVersion {
 
 /// Journals in iCloud Drive. Does nothing special for files kept anywhere else.
 struct ICloudFiles: CloudFiles {
-    func isDownloaded(_ url: URL) -> Bool {
+    func downloadState(of url: URL) -> DownloadState {
         let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-        return values?.ubiquitousItemDownloadingStatus != .notDownloaded
+        switch values?.ubiquitousItemDownloadingStatus {
+        case .notDownloaded?: return .missing
+        case .downloaded?: return .outdated   // .current is the up-to-date one
+        default: return .current
+        }
     }
 
     func startDownload(_ url: URL) {

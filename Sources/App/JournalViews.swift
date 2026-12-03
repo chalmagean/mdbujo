@@ -32,7 +32,7 @@ struct JournalView: View {
     @StateObject private var model: JournalModel
     @Environment(\.controlActiveState) private var controlActiveState
     @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
-    private let ticker = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    private let ticker = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     init(root: URL) {
         _model = StateObject(wrappedValue: JournalModel(root: root))

@@ -229,6 +229,9 @@ final class JournalModel: ObservableObject {
     /// Called periodically and when the app becomes active: handles a new day and
     /// edits made to the files by other apps.
     func tick() {
+        // What this downloads is picked up by a later tick
+        DispatchQueue.global(qos: .utility).async { [store] in store.requestNewerVersions() }
+
         let now = Day.today()
         if now != today {
             flush()
