@@ -54,6 +54,13 @@ final class JournalModel: ObservableObject {
     /// The current page's text; kept un-published so typing doesn't re-render SwiftUI.
     private(set) var text = ""
     private var isDirty = false
+    /// The page's text when last loaded or saved: what edits made elsewhere are compared with.
+    private var savedText = ""
+    /// Whether the page exists but can't be read, e.g. because iCloud hasn't downloaded it yet.
+    @Published private(set) var isUnavailable = false
+    /// Shows `text` in the editor right away, keeping the caret where it is. Waiting for SwiftUI's
+    /// next update would let a keystroke in between bring the old text back.
+    var replaceEditorText: (() -> Void)?
     private var savedModificationDate: Date?
     /// Who the page mentioned when last loaded or saved, to tell when the people list needs a rescan.
     private var savedMentions: Set<String> = []
@@ -70,6 +77,7 @@ final class JournalModel: ObservableObject {
         today = Day.today()
         page = .daily(Day.today())
 
+        store.mergeAllConflicts()
         store.runMigrations(today: today)
         refreshLists()
         load(.daily(today))
@@ -101,6 +109,7 @@ final class JournalModel: ObservableObject {
 
     func open(_ target: Page, revealing line: Int? = nil) {
         flush()
+        guard !isDirty else { return }   // it couldn't be saved: leaving the page would lose it
         // Going to a page leaves any listing; the search is done with too
         if !searchText.isEmpty { searchText = "" }
         listing = nil
@@ -134,13 +143,42 @@ final class JournalModel: ObservableObject {
 
     private func load(_ target: Page, revealing line: Int? = nil) {
         page = target
-        text = store.exists(target) ? store.read(target) : template(for: target)
+        lineToReveal = line
+        readPage()
+        loadToken = UUID()
+    }
+
+    /// Picks up the current page's changes on disk, keeping the caret where it is.
+    private func reload() {
+        readPage()
+        loadToken = UUID()
+        replaceEditorText?()
+    }
+
+    private func readPage() {
+        _ = try? store.mergeConflicts(in: page)
+        // Before reading, so a change made meanwhile is noticed later
+        savedModificationDate = store.modificationDate(of: page)
+        do {
+            text = try store.contents(of: page) ?? template(for: page)
+            isUnavailable = false
+        } catch {
+            text = ""
+            isUnavailable = true
+            retryUnavailablePage()
+        }
         isDirty = false
-        savedModificationDate = store.modificationDate(of: target)
+        savedText = text
         savedMentions = mentionKeys(in: text)
         savedWaiting = waitingLines(in: text)
-        lineToReveal = line
-        loadToken = UUID()
+    }
+
+    private func retryUnavailablePage() {
+        let wanted = page
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.isUnavailable, self.page == wanted else { return }
+            self.load(wanted, revealing: self.lineToReveal)
+        }
     }
 
     /// What an unwritten page starts with. It is only saved once the user types.
@@ -174,9 +212,16 @@ final class JournalModel: ObservableObject {
         saveWork = nil
         guard isDirty else { return }
         do {
-            try store.write(text, to: page)
+            let saved = try store.save(text, to: page, base: savedText)
             isDirty = false
+            savedText = saved
             savedModificationDate = store.modificationDate(of: page)
+            if saved != text {
+                // Another device changed the page too
+                text = saved
+                loadToken = UUID()
+                replaceEditorText?()
+            }
             refreshListsIfNeeded()
             updateOpenTaskCount()
             updatePeopleIfMentionsChanged()
@@ -196,24 +241,30 @@ final class JournalModel: ObservableObject {
             flush()
             let wasOnToday = page == .daily(today)
             today = now
+            store.mergeAllConflicts()
             store.runMigrations(today: now)
             refreshLists()
-            if wasOnToday { load(.daily(now)) } else { reloadIfChangedOnDisk() }
+            if wasOnToday, !isDirty { load(.daily(now)) } else { reloadIfChangedOnDisk() }
             return
+        }
+        if store.mergeCopies() || store.isAwaitingDownloads {
+            store.runMigrations(today: now)
+            refreshLists()
         }
         reloadIfChangedOnDisk()
     }
 
     private func reloadIfChangedOnDisk() {
-        guard !isDirty, store.exists(page) else { return }
-        let date = store.modificationDate(of: page)
-        if date != savedModificationDate {
-            load(page)
+        guard !isDirty, !isUnavailable, store.exists(page) else { return }
+        let merged = (try? store.mergeConflicts(in: page)) ?? false
+        if merged || store.modificationDate(of: page) != savedModificationDate {
+            reload()
             refreshLists()
         }
     }
 
     func refreshLists() {
+        store.isAwaitingDownloads = false   // set again if any page still is
         days = store.dailyDays()
         months = store.months()
         collections = store.collections()
@@ -292,6 +343,7 @@ final class JournalModel: ObservableObject {
         let name = sanitized(rawName)
         guard !name.isEmpty, name != oldName, !store.exists(.collection(name)) else { return }
         flush()
+        guard !isDirty else { return }
         do {
             try store.rename(collection: oldName, to: name)
             refreshLists()
@@ -354,16 +406,12 @@ final class JournalModel: ObservableObject {
         }
     }
 
-    func quickCapture(_ entry: String) {
+    func quickCapture(_ entry: String) throws {
         flush()
-        do {
-            store.runMigrations(today: Day.today())
-            try store.quickCapture(entry, today: Day.today())
-            refreshLists()
-            if page == .daily(Day.today()) { load(page) }
-        } catch {
-            errorMessage = "Couldn't add entry: \(error.localizedDescription)"
-        }
+        store.runMigrations(today: Day.today())
+        try store.quickCapture(entry, today: Day.today())
+        refreshLists()
+        if page == .daily(Day.today()), !isDirty { reload() }
     }
 
     // MARK: - Search

@@ -20,6 +20,7 @@ struct EditorView: NSViewRepresentable {
 
         context.coordinator.textView = textView
         context.coordinator.load()
+        model.replaceEditorText = { [weak coordinator = context.coordinator] in coordinator?.replaceText() }
         DispatchQueue.main.async {
             // The view had no size when it loaded (e.g. coming back from the Waiting list
             // to a line far down the page): scroll to the selection again now that it's laid out
@@ -61,13 +62,7 @@ struct EditorView: NSViewRepresentable {
         @MainActor
         func load() {
             guard let textView, let storage = textView.textStorage else { return }
-            loadedToken = model.loadToken
-            isLoading = true
-            storage.setAttributedString(NSAttributedString(string: model.text, attributes: Styler.baseAttributes))
-            Styler.styleAll(storage)
-            styledFences = CodeBlocks.fences(in: model.text)
-            isLoading = false
-            textView.undoManager?.removeAllActions()
+            showText(in: textView, storage)
 
             if let line = model.consumeLineToReveal() {
                 textView.selectLine(line)
@@ -78,6 +73,33 @@ struct EditorView: NSViewRepresentable {
                 textView.scrollRangeToVisible(NSRange(location: end, length: 0))
             }
             textView.window?.makeFirstResponder(textView)
+        }
+
+        /// Shows changes made to the page elsewhere, leaving the caret, scrolling and focus alone.
+        @MainActor
+        func replaceText() {
+            guard let textView, let storage = textView.textStorage else { return }
+            let old = textView.string
+            let selection = textView.selectedRange()
+            let scrolled = textView.visibleRect.origin
+            showText(in: textView, storage)
+
+            let start = LineMerge.position(selection.location, from: old, to: model.text)
+            let end = LineMerge.position(NSMaxRange(selection), from: old, to: model.text)
+            textView.setSelectedRange(NSRange(location: start, length: max(0, end - start)))
+            if let container = textView.textContainer { textView.layoutManager?.ensureLayout(for: container) }
+            textView.scroll(scrolled)
+        }
+
+        @MainActor
+        private func showText(in textView: BujoTextView, _ storage: NSTextStorage) {
+            loadedToken = model.loadToken
+            isLoading = true
+            storage.setAttributedString(NSAttributedString(string: model.text, attributes: Styler.baseAttributes))
+            Styler.styleAll(storage)
+            styledFences = CodeBlocks.fences(in: model.text)
+            isLoading = false
+            textView.undoManager?.removeAllActions()
         }
 
         /// Restyle after the edit is processed: styling the whole line *during* processing widens
@@ -676,10 +698,8 @@ final class BujoTextView: NSTextView {
             NSSound.beep()
             return
         }
-        let anchor = selectedRange()
         model?.requestSchedule(lines: tasks) { [weak self] target in
             guard let self else { return }
-            self.setSelectedRange(anchor)
             self.transformSelectedLines { LineEditing.markScheduled($0, target: target.label) }
         }
     }

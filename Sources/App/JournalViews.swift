@@ -50,6 +50,10 @@ struct JournalView: View {
                     ListingView(model: model, page: .waiting(model.waiting))
                 case .search:
                     ListingView(model: model, page: .search(model.searchText, hits: model.searchResults))
+                case nil where model.isUnavailable:
+                    ContentUnavailableView("Can't read this page yet", systemImage: "icloud.and.arrow.down",
+                                           description: Text("If the journal is in iCloud, it opens once it's downloaded."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case nil:
                     EditorView(model: model)
                 }
