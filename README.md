@@ -2,6 +2,8 @@
 
 A native macOS bullet journal that stores everything as plain Markdown files.
 
+![MDBujo showing a day's log with tasks, events and notes](docs/screenshot.png)
+
 ## Build & run
 
 ```sh
