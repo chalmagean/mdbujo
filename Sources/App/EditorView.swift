@@ -8,45 +8,24 @@ struct EditorView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        // TextKit 1 stack, built by hand so we can use our NSTextView subclass
-        let storage = NSTextStorage()
-        let layoutManager = NSLayoutManager()
-        storage.addLayoutManager(layoutManager)
-        let container = NSTextContainer(containerSize: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        container.lineFragmentPadding = 0   // text starts exactly at the grid's first column
-        layoutManager.addTextContainer(container)
-
-        let textView = BujoTextView(frame: .zero, textContainer: container)
-        textView.autoresizingMask = [.width]
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.minSize = .zero
-        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.isRichText = false
+        let (scrollView, textView) = BujoTextView.makePage()
         textView.allowsUndo = true
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
-        textView.drawsBackground = true
         textView.delegate = context.coordinator
-        storage.delegate = context.coordinator
+        textView.textStorage?.delegate = context.coordinator
         textView.model = model
-        layoutManager.delegate = textView.foldingDelegate
-
-        let scrollView = NSScrollView()
-        scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.drawsBackground = true
 
         context.coordinator.textView = textView
-        context.coordinator.applyTheme()
         context.coordinator.load()
-        DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+        DispatchQueue.main.async {
+            // The view had no size when it loaded (e.g. coming back from the Waiting list
+            // to a line far down the page): scroll to the selection again now that it's laid out
+            textView.scrollRangeToVisible(textView.selectedRange())
+            textView.window?.makeFirstResponder(textView)
+        }
         return scrollView
     }
 
@@ -72,22 +51,7 @@ struct EditorView: NSViewRepresentable {
 
         /// Paper, theme or headings changed: recolour, then re-lay out the text (on or off the grid).
         @objc private func appearanceSettingsChanged() {
-            guard let textView, let storage = textView.textStorage else { return }
-            applyTheme()
-            Styler.styleAll(storage)
-            textView.needsDisplay = true
-        }
-
-        /// Puts the current theme's page colours on the editor (the text itself is coloured by `Styler`).
-        func applyTheme() {
-            guard let textView else { return }
-            let theme = Theme.current
-            textView.backgroundColor = theme.background
-            textView.enclosingScrollView?.backgroundColor = theme.background
-            textView.insertionPointColor = theme.text
-            textView.selectedTextAttributes = [.backgroundColor: theme.selection]
-            textView.linkTextAttributes = [.foregroundColor: theme.link, .cursor: NSCursor.pointingHand]
-            textView.typingAttributes = Styler.baseAttributes
+            textView?.appearanceSettingsChanged()
         }
 
         /// Replaces the editor's contents with the model's current page.
@@ -173,6 +137,75 @@ final class BujoTextView: NSTextView {
 
     /// Hides folded lines; the layout manager only holds it weakly.
     let foldingDelegate = FoldingLayoutDelegate()
+
+    /// Builds a page in its scroll view, with the layout, paper and theme every page shares.
+    static func makePage() -> (NSScrollView, BujoTextView) {
+        // TextKit 1 stack, built by hand so we can use our NSTextView subclass
+        let storage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(containerSize: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        container.lineFragmentPadding = 0   // text starts exactly at the grid's first column
+        layoutManager.addTextContainer(container)
+
+        let textView = BujoTextView(frame: .zero, textContainer: container)
+        textView.autoresizingMask = [.width]
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isRichText = false
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.drawsBackground = true
+        layoutManager.delegate = textView.foldingDelegate
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+
+        textView.applyTheme()
+        return (scrollView, textView)
+    }
+
+    /// Puts the current theme's page colours on the page (the text itself is coloured by `Styler`).
+    func applyTheme() {
+        let theme = Theme.current
+        backgroundColor = theme.background
+        enclosingScrollView?.backgroundColor = theme.background
+        insertionPointColor = theme.text
+        selectedTextAttributes = [.backgroundColor: theme.selection]
+        linkTextAttributes = [.foregroundColor: theme.link, .cursor: NSCursor.pointingHand]
+        typingAttributes = Styler.baseAttributes
+    }
+
+    /// Paper, theme or headings changed: recolour, then re-lay out the text (on or off the grid).
+    func appearanceSettingsChanged() {
+        applyTheme()
+        if let textStorage { Styler.styleAll(textStorage) }
+        needsDisplay = true
+    }
+
+    /// On a read-only page, what clicking a line does, by line index; such lines show a pointing hand.
+    var lineActions: [Int: () -> Void] = [:]
+
+    /// The action of the line under `point`, anywhere across the line's row, unless it's on a link.
+    private func lineAction(at point: NSPoint) -> (() -> Void)? {
+        guard !lineActions.isEmpty, let layoutManager, let textContainer, nsString.length > 0 else { return nil }
+        let containerPoint = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        let glyph = layoutManager.glyphIndex(for: containerPoint, in: textContainer)
+        let row = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        guard containerPoint.y >= row.minY, containerPoint.y < row.maxY else { return nil }
+
+        let index = layoutManager.characterIndexForGlyph(at: glyph)
+        guard index < nsString.length, textStorage?.attribute(.link, at: index, effectiveRange: nil) == nil else { return nil }
+        // Line index: the line breaks before this character
+        let lineIndex = nsString.substring(to: index).reduce(0) { $1 == "\n" ? $0 + 1 : $0 }
+        return lineActions[lineIndex]
+    }
 
     /// Text typed next to a fold must never inherit the fold.
     override var typingAttributes: [NSAttributedString.Key: Any] {
@@ -452,6 +485,10 @@ final class BujoTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         hideMentionPopup()
         let point = convert(event.locationInWindow, from: nil)
+        if let action = lineAction(at: point) {
+            action()
+            return
+        }
         if event.clickCount == 1, let hit = bulletHit(at: point) {
             if !event.modifierFlags.contains(.option) {
                 if toggleFold(lineRange: hit.line) { return }
@@ -520,7 +557,9 @@ final class BujoTextView: NSTextView {
     private func updateBulletCursor() {
         guard let window else { return }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        guard visibleRect.contains(point), let hit = bulletHit(at: point) else { return }
+        guard visibleRect.contains(point) else { return }
+        if lineAction(at: point) != nil { return NSCursor.pointingHand.set() }
+        guard let hit = bulletHit(at: point) else { return }
         let clickable = NSEvent.modifierFlags.contains(.option)
             ? hit.bullet.togglesDone
             : canFold(lineRange: hit.line)

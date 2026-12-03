@@ -44,16 +44,22 @@ struct JournalView: View {
                 .themed(.sidebar)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 520)
         } detail: {
-            EditorView(model: model)
-                .frame(minWidth: 420)
-                .toolbar { toolbar }
+            Group {
+                if model.isShowingWaiting {
+                    WaitingView(model: model)
+                } else {
+                    EditorView(model: model)
+                }
+            }
+            .frame(minWidth: 420)
+            .toolbar { toolbar }
         }
         .tint(Color(theme.accent))
         // The window behind the toolbar and around the columns takes the page colour
         .containerBackground(theme.isSystem ? AnyShapeStyle(.windowBackground) : AnyShapeStyle(Color(theme.background)),
                              for: .window)
         .navigationTitle(model.name)
-        .navigationSubtitle(model.page.title)
+        .navigationSubtitle(model.isShowingWaiting ? "Waiting" : model.page.title)
         .focusedSceneObject(model)
         .sheet(item: $model.pendingSchedule) { pending in
             ScheduleSheet(model: model, pending: pending)
@@ -97,7 +103,75 @@ struct JournalView: View {
     }
 }
 
+// MARK: - Waiting
+
+/// Open waiting entries shown as a read-only page, styled like every other page.
+/// Clicking an entry opens its page at that line; clicking an @mention lists everything about that person.
+struct WaitingView: NSViewRepresentable {
+    @ObservedObject var model: JournalModel
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let (scrollView, textView) = BujoTextView.makePage()
+        textView.isEditable = false
+        textView.delegate = context.coordinator
+        context.coordinator.textView = textView
+        context.coordinator.show(WaitingPage(groups: model.waiting))
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.model = model
+        let page = WaitingPage(groups: model.waiting)
+        if page != context.coordinator.shown { context.coordinator.show(page) }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var model: JournalModel
+        weak var textView: BujoTextView?
+        private(set) var shown: WaitingPage?
+
+        init(model: JournalModel) {
+            self.model = model
+            super.init()
+            NotificationCenter.default.addObserver(self, selector: #selector(appearanceSettingsChanged),
+                                                   name: .appearanceSettingsChanged, object: nil)
+        }
+
+        @objc private func appearanceSettingsChanged() {
+            textView?.appearanceSettingsChanged()
+        }
+
+        /// Puts the page's text in the view, styled, with each entry line opening its source.
+        @MainActor
+        func show(_ page: WaitingPage) {
+            guard let textView, let storage = textView.textStorage else { return }
+            shown = page
+            storage.setAttributedString(NSAttributedString(string: page.text, attributes: Styler.baseAttributes))
+            Styler.styleAll(storage)
+            textView.lineActions = page.entries.mapValues { hit in
+                { [weak self] in self?.model.open(hit.page, revealing: hit.lineIndex) }
+            }
+        }
+
+        /// An @mention lists the lines that mention the person, as in the editor.
+        @MainActor
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let url = link as? URL, url.scheme == Styler.personScheme else { return false }
+            model.showMentions(of: url.path)
+            return true
+        }
+    }
+}
+
 // MARK: - Sidebar
+
+/// A row the sidebar can highlight: a page, or the Waiting list.
+enum SidebarItem: Hashable {
+    case page(Page)
+    case waiting
+}
 
 struct SidebarView: View {
     @ObservedObject var model: JournalModel
@@ -111,8 +185,6 @@ struct SidebarView: View {
         Group {
             if !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                 searchResults
-            } else if model.isShowingWaiting {
-                waitingList
             } else {
                 index
             }
@@ -142,8 +214,21 @@ struct SidebarView: View {
         }
     }
 
-    private var selection: Binding<Page?> {
-        Binding(get: { model.page }, set: { if let page = $0, page != model.page { model.open(page) } })
+    /// What the sidebar highlights: the open page, or Waiting while its list is shown.
+    private var selection: Binding<SidebarItem?> {
+        Binding(
+            get: { model.isShowingWaiting ? .waiting : .page(model.page) },
+            set: { item in
+                switch item {
+                case .waiting:
+                    if !model.isShowingWaiting { model.showWaiting() }
+                case .page(let page):
+                    // Picking the page that's open under the Waiting list still has to bring it back
+                    if page != model.page || model.isShowingWaiting { model.open(page) }
+                case nil:
+                    break
+                }
+            })
     }
 
     private var index: some View {
@@ -156,21 +241,8 @@ struct SidebarView: View {
                     count: model.monthTaskCount)
                     .help(taskCountHelp(model.monthTaskCount, on: "in this month's log"))
                 row("Future Log", systemImage: "calendar.badge.clock", page: .future)
-                Button { model.isShowingWaiting = true } label: {
-                    HStack {
-                        Label("Waiting", systemImage: "hourglass")
-                        Spacer()
-                        if model.waitingCount > 0 {
-                            Text("\(model.waitingCount)")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Everything you're waiting on others for (~)")
+                row("Waiting", systemImage: "hourglass", item: .waiting, count: model.waitingCount)
+                    .help("Everything you're waiting on others for (~)")
             }
 
             Section {
@@ -213,7 +285,7 @@ struct SidebarView: View {
                 ForEach(groupedDays, id: \.month) { group in
                     DisclosureGroup {
                         ForEach(group.days, id: \.self) { day in
-                            dayRow(day).tag(Page.daily(day))
+                            dayRow(day).tag(SidebarItem.page(.daily(day)))
                         }
                     } label: {
                         // A collapsed month still shows that it has tasks left to migrate
@@ -240,6 +312,10 @@ struct SidebarView: View {
     }
 
     private func row(_ title: String, systemImage: String, page: Page, count: Int = 0) -> some View {
+        row(title, systemImage: systemImage, item: .page(page), count: count)
+    }
+
+    private func row(_ title: String, systemImage: String, item: SidebarItem, count: Int = 0) -> some View {
         HStack {
             Label(title, systemImage: systemImage)
             Spacer()
@@ -250,7 +326,7 @@ struct SidebarView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .tag(page)
+        .tag(item)
     }
 
     private func taskCountHelp(_ count: Int, on place: String) -> String {
@@ -298,54 +374,6 @@ struct SidebarView: View {
         .listStyle(.sidebar)
     }
 
-    /// Open waiting entries, a section per person; clicking one opens its page at that line.
-    private var waitingList: some View {
-        List {
-            Section {
-                if model.waiting.isEmpty {
-                    Text("Nothing to wait for. Mark an entry with ~ (⌘4) when it's in someone else's hands.")
-                        .foregroundStyle(.secondary)
-                        // Sidebar rows truncate to one line by default; let the hint wrap
-                        .lineLimit(nil)
-                        .lineSpacing(3)
-                        .padding(.vertical, 4)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } header: {
-                // The whole "< Waiting" row is the back button, not just the chevron glyph
-                Button { model.isShowingWaiting = false } label: {
-                    HStack {
-                        Image(systemName: "chevron.left")
-                        Text("Waiting")
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Back to the pages")
-            }
-
-            ForEach(model.waiting, id: \.person) { group in
-                Section {
-                    ForEach(group.entries, id: \.self) { hit in
-                        hitButton(hit, showsPage: false)
-                    }
-                } header: {
-                    if let person = group.person {
-                        Button { model.showMentions(of: person) } label: {
-                            Label(person, systemImage: "person")
-                        }
-                        .buttonStyle(.plain)
-                        .help("Everything that mentions \(person)")
-                    } else {
-                        Text("No one mentioned")
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
     /// Search results grouped by page, pages in search order.
     private var hitsByPage: [(page: Page, hits: [SearchHit])] {
         var groups: [(page: Page, hits: [SearchHit])] = []
@@ -386,7 +414,7 @@ struct SidebarView: View {
                               selected: model.currentDay,
                               daysWithPages: Set(model.days),
                               daysWithOpenTasks: Set(model.openTaskCounts.keys)) { day in
-                if model.page != .daily(day) { model.open(.daily(day)) }
+                if model.page != .daily(day) || model.isShowingWaiting { model.open(.daily(day)) }
             }
             .padding(12)
         }

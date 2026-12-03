@@ -30,8 +30,8 @@ final class JournalModel: ObservableObject {
     @Published private(set) var people: [Person] = []
     /// Open waiting entries (`~`), by person.
     @Published private(set) var waiting: [WaitingGroup] = []
-    /// Whether the sidebar lists the waiting entries instead of the pages.
-    @Published var isShowingWaiting = false
+    /// Whether the detail pane lists the waiting entries instead of the editor.
+    @Published private(set) var isShowingWaiting = false
     @Published var searchText = "" { didSet { runSearch() } }
     @Published private(set) var searchResults: [SearchHit] = []
     @Published var pendingSchedule: PendingSchedule?
@@ -93,7 +93,14 @@ final class JournalModel: ObservableObject {
 
     func open(_ target: Page, revealing line: Int? = nil) {
         flush()
+        isShowingWaiting = false
         load(target, revealing: line)
+    }
+
+    /// Lists the open waiting entries in place of the editor.
+    func showWaiting() {
+        flush()
+        isShowingWaiting = true
     }
 
     func goToday() { open(.daily(today)) }
