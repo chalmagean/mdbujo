@@ -131,10 +131,10 @@ enum Styler {
         guard lineRange.length > 0 else { return }
         let line = (storage.string as NSString).substring(with: lineRange)
 
-        if let level = headingLevel(line) {
-            styleHeading(storage, lineRange: lineRange, level: level)
-        } else if isUnderCalendarDay(storage, lineRange: lineRange, line: line) {
+        if isUnderCalendarDay(storage, lineRange: lineRange, line: line) {
             styleCalendarContinuation(storage, lineRange: lineRange, line: line)
+        } else if let level = headingLevel(line) {
+            styleHeading(storage, lineRange: lineRange, line: line, level: level)
         } else if let bullet = BulletLine.parse(line) {
             styleBullet(storage, lineRange: lineRange, bullet: bullet)
         } else if let match = calendarDay.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) {
@@ -163,14 +163,18 @@ enum Styler {
     // MARK: - Headings
 
     private static func headingLevel(_ line: String) -> Int? {
-        let hashes = line.prefix { $0 == "#" }.count
-        guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
+        let content = line.drop { $0 == " " || $0 == "\t" }
+        let hashes = content.prefix { $0 == "#" }.count
+        guard (1...6).contains(hashes), content.dropFirst(hashes).first == " " else { return nil }
         return hashes
     }
 
-    private static func styleHeading(_ storage: NSTextStorage, lineRange: NSRange, level: Int) {
+    /// Headings start at the left edge, and move one nesting level right per indent.
+    private static func styleHeading(_ storage: NSTextStorage, lineRange: NSRange, line: String, level: Int) {
         let font = HeadingSettings.font(level: level)
         let theme = Theme.current
+        let indentLength = line.prefix { $0 == " " || $0 == "\t" }.utf16.count
+        let x = CGFloat(indentWidth(of: line) / 2) * BulletColumns.levelWidth
 
         // On a grid, a heading takes as many whole rows as it needs
         var rows = 1
@@ -180,10 +184,12 @@ enum Styler {
         storage.addAttributes([
             .font: font,
             .foregroundColor: theme.heading,
-            .paragraphStyle: paragraph(spacingBefore: level == 1 ? 4 : 12, rows: rows),
+            .paragraphStyle: paragraph(headIndent: x, firstLineHeadIndent: x,
+                                       spacingBefore: level == 1 ? 4 : 12, rows: rows),
         ], range: lineRange)
+        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
         storage.addAttribute(.foregroundColor, value: theme.faintText,
-                             range: NSRange(location: lineRange.location, length: level))
+                             range: NSRange(location: lineRange.location + indentLength, length: level))
     }
 
     // MARK: - Bullets
