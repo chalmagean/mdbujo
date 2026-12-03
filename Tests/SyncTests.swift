@@ -7,10 +7,14 @@ private let november = YearMonth(year: 2026, month: 11)
 /// Stands in for iCloud: files can be missing their contents, or have conflicting versions.
 private final class FakeCloud: CloudFiles {
     var undownloaded: Set<String> = []
+    var outdated: Set<String> = []
     var requested: [String] = []
     var conflicts: [String: [String]] = [:]
 
-    func isDownloaded(_ url: URL) -> Bool { !undownloaded.contains(url.lastPathComponent) }
+    func downloadState(of url: URL) -> DownloadState {
+        if undownloaded.contains(url.lastPathComponent) { return .missing }
+        return outdated.contains(url.lastPathComponent) ? .outdated : .current
+    }
     func startDownload(_ url: URL) { requested.append(url.lastPathComponent) }
     func conflictVersions(of url: URL) -> [ConflictVersion] {
         let name = url.lastPathComponent
@@ -214,5 +218,26 @@ let syncTests: [TestCase] = [
 
         try store.write("• one\n", to: .collection("New"))
         expectEqual(store.index(today: dec2, unlessSameAs: downloaded).collections, ["New"])
+    },
+    TestCase(name: "an out-of-date page can be read, and its newer version is asked for") {
+        let cloud = FakeCloud()
+        let store = JournalStore(root: makeTempDir(), cloud: cloud)
+        try store.write("• old\n", to: .daily(dec2))
+        cloud.outdated = ["2026-12-02.md"]
+
+        expectEqual(try store.contents(of: .daily(dec2)), "• old\n")
+        expectEqual(cloud.requested, ["2026-12-02.md"])
+        expect(!store.isAwaitingDownloads)
+    },
+    TestCase(name: "newer versions are asked for without reading, and only where there are any") {
+        let cloud = FakeCloud()
+        let store = JournalStore(root: makeTempDir(), cloud: cloud)
+        try store.write("• old\n", to: .daily(dec2))
+        try store.write("• current\n", to: .collection("Ideas"))
+        cloud.outdated = ["2026-12-02.md"]
+        cloud.requested = []
+
+        store.requestNewerVersions()
+        expectEqual(cloud.requested, ["2026-12-02.md"])
     },
 ]

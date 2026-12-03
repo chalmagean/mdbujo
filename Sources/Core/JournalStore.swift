@@ -142,12 +142,21 @@ final class JournalStore {
     private func contents(at url: URL) throws -> String? {
         let isPlaceholder = hasPlaceholder(url)
         guard isPlaceholder || fileManager.fileExists(atPath: url.path) else { return nil }
-        guard !isPlaceholder, cloud.isDownloaded(url) else {
+        let state = isPlaceholder ? .missing : cloud.downloadState(of: url)
+        if state != .current { cloud.startDownload(url) }
+        guard state != .missing else {
             isAwaitingDownloads = true
-            cloud.startDownload(url)
             throw NotDownloadedError()
         }
         return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Asks iCloud for pages changed on another device. Until they're downloaded their files keep
+    /// their old text and date, so nothing else shows they've changed. Safe on any thread.
+    func requestNewerVersions() {
+        for url in allPages().map(url(for:)) where cloud.downloadState(of: url) == .outdated {
+            cloud.startDownload(url)
+        }
     }
 
     func modificationDate(of page: Page) -> Date? {
