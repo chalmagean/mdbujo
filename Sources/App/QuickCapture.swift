@@ -40,9 +40,12 @@ final class QuickCapture: NSObject, NSWindowDelegate {
             return
         }
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 96),
-                            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
+        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 96),
+                                 styleMask: [.titled, .fullSizeContentView],
+                                 backing: .buffered, defer: false)
+        // Set after init: passed to init, AppKit doesn't tell the window server, and the panel
+        // can't take keystrokes while another app is active.
+        panel.styleMask.insert(.nonactivatingPanel)
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
@@ -92,6 +95,11 @@ final class QuickCapture: NSObject, NSWindowDelegate {
     }
 }
 
+/// A panel that takes keyboard focus as soon as it's shown, without activating the app.
+private final class CapturePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 private struct QuickCaptureView: View {
     let journalName: String
     let onSubmit: (String) -> Void
@@ -115,6 +123,7 @@ private struct QuickCaptureView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .onAppear { focused = true }
+        // Focus on the next run loop pass: on appear the panel isn't key yet, so focus would be dropped
+        .onAppear { DispatchQueue.main.async { focused = true } }
     }
 }
