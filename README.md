@@ -31,6 +31,12 @@ Acme Corp/
   collections/Ideas.md    collections: any topic page
 ```
 
+### iCloud
+
+Keep the journal's folder in iCloud Drive to share it between devices. Changes made to a page on two
+devices are merged line by line; when both changed the same line, both versions are kept. A page
+iCloud hasn't downloaded yet can't be edited until it has.
+
 ## Symbols
 
 | Type        | Write                         | Shortcut               | Type `x ` to get |

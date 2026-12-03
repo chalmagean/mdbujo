@@ -72,9 +72,13 @@ struct WaitingGroup: Equatable {
 final class JournalStore {
     let root: URL
     private let fileManager = FileManager.default
+    private let cloud: CloudFiles
+    /// Set when a page couldn't be read because it isn't downloaded yet.
+    var isAwaitingDownloads = false
 
-    init(root: URL) {
+    init(root: URL, cloud: CloudFiles = ICloudFiles()) {
         self.root = root
+        self.cloud = cloud
     }
 
     // MARK: - Locations
@@ -112,9 +116,25 @@ final class JournalStore {
         fileManager.fileExists(atPath: url(for: page).path)
     }
 
-    /// The page's text, or "" if it doesn't exist yet.
+    /// The page's text, or "" if it doesn't exist or can't be read. Only for showing: text that
+    /// will be changed and written back must come from `contents(of:)`.
     func read(_ page: Page) -> String {
-        (try? String(contentsOf: url(for: page), encoding: .utf8)) ?? ""
+        (try? contents(of: page)) ?? ""
+    }
+
+    /// The page's text, or nil if it doesn't exist yet. Throws if it exists but can't be read.
+    func contents(of page: Page) throws -> String? {
+        try contents(at: url(for: page))
+    }
+
+    private func contents(at url: URL) throws -> String? {
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        guard cloud.isDownloaded(url) else {
+            isAwaitingDownloads = true
+            cloud.startDownload(url)
+            throw NotDownloadedError()
+        }
+        return try String(contentsOf: url, encoding: .utf8)
     }
 
     func modificationDate(of page: Page) -> Date? {
@@ -122,9 +142,37 @@ final class JournalStore {
     }
 
     func write(_ text: String, to page: Page) throws {
+        try coordinateWrite(to: page) { try replace($0, with: text) }
+    }
+
+    /// Saves an edited page and returns what was written: `text`, plus anything another device
+    /// or app changed in the file since it had `base` in it.
+    func save(_ text: String, to page: Page, base: String) throws -> String {
+        var saved = text
+        try update(page) { current in
+            if let current { saved = LineMerge.merge(base: base, mine: text, theirs: current) }
+            return saved
+        }
+        return saved
+    }
+
+    /// Changes a page based on the text it has now (nil if it doesn't exist yet).
+    private func update(_ page: Page, _ change: (String?) throws -> String) throws {
+        try coordinateWrite(to: page) { url in
+            let current = try contents(at: url)
+            let updated = try change(current)
+            if updated != current { try replace(url, with: updated) }
+        }
+    }
+
+    private func coordinateWrite(to page: Page, _ body: (URL) throws -> Void) throws {
         let url = url(for: page)
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try cloud.coordinateWrite(at: url, body)
+    }
+
+    private func replace(_ url: URL, with text: String) throws {
         let folder = url.deletingLastPathComponent()
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
 
         // Atomic save: write a hidden temp file next to the page, then rename it over the page,
         // so a crash mid-write never leaves a half-written journal page.
@@ -143,6 +191,50 @@ final class JournalStore {
 
     func rename(collection oldName: String, to newName: String) throws {
         try fileManager.moveItem(at: url(for: .collection(oldName)), to: url(for: .collection(newName)))
+    }
+
+    // MARK: - Other devices' versions
+
+    /// Merges the versions of a page that iCloud couldn't choose between. Returns whether there were any.
+    @discardableResult
+    func mergeConflicts(in page: Page) throws -> Bool {
+        guard !cloud.conflictVersions(of: url(for: page)).isEmpty else { return false }
+        try coordinateWrite(to: page) { url in
+            guard let current = try contents(at: url) else { return }
+            let versions = cloud.conflictVersions(of: url)
+            let merged = try versions.reduce(current) { LineMerge.union($0, try $1.read()) }
+            if merged != current { try replace(url, with: merged) }
+            versions.forEach { $0.resolve() }
+        }
+        return true
+    }
+
+    func mergeAllConflicts() {
+        for page in allPages() { _ = try? mergeConflicts(in: page) }
+    }
+
+    /// When two devices each create the same page, iCloud keeps both and calls one "2026-12-02 2.md".
+    /// Merges those into the page they belong to. Returns whether there were any.
+    @discardableResult
+    func mergeCopies() -> Bool {
+        var merged = false
+        for folder in [dailyFolder, monthlyFolder, root] {
+            for name in markdownNames(in: folder) {
+                guard let suffix = name.range(of: " [0-9]+$", options: .regularExpression),
+                      let page = page(for: folder.appendingPathComponent("\(name[..<suffix.lowerBound]).md"))
+                else { continue }
+                let copy = folder.appendingPathComponent("\(name).md")
+                do {
+                    guard let text = try contents(at: copy) else { continue }
+                    try update(page) { current in current.map { LineMerge.union($0, text) } ?? text }
+                    try cloud.coordinateWrite(at: copy) { try fileManager.removeItem(at: $0) }
+                    merged = true
+                } catch {
+                    NSLog("MDBujo couldn't merge \(copy.lastPathComponent): \(error)")
+                }
+            }
+        }
+        return merged
     }
 
     // MARK: - Listing
@@ -184,7 +276,7 @@ final class JournalStore {
     /// Returns whether any file changed.
     @discardableResult
     func runMigrations(today: Day) -> Bool {
-        var changed = false
+        var changed = mergeCopies()
         do {
             changed = try migrateMonths(into: today.yearMonth) || changed
             if !exists(.future) {
@@ -211,25 +303,29 @@ final class JournalStore {
     private func migrateMonths(into month: YearMonth) throws -> Bool {
         guard !exists(.monthly(month)) else { return false }
 
+        // Read every source before writing anything: if one can't be read, its tasks would be left behind
         var carried: [String] = []
+        var sources: [(page: Page, updated: String)] = []
         for earlier in months().reversed() where earlier < month {
-            let result = Migration.extractOpenTasks(from: read(.monthly(earlier)))
+            let result = Migration.extractOpenTasks(from: try contents(of: .monthly(earlier)) ?? "")
             guard !result.carried.isEmpty else { continue }
-            try write(result.updated, to: .monthly(earlier))
+            sources.append((.monthly(earlier), result.updated))
             carried += result.carried
         }
 
-        if exists(.future) {
-            let result = FutureLog.extract(month: month, from: read(.future))
+        if let future = try contents(of: .future) {
+            let result = FutureLog.extract(month: month, from: future)
             if !result.carried.isEmpty {
-                try write(result.updated, to: .future)
+                sources.append((.future, result.updated))
                 carried += result.carried
             }
         }
 
         var text = Templates.monthly(month)
         if !carried.isEmpty { text = Migration.insert(carried, into: text, underHeading: "## Tasks") }
+        // The new month first, so tasks are never marked as moved without being there
         try write(text, to: .monthly(month))
+        for source in sources { try write(source.updated, to: source.page) }
         return true
     }
 
@@ -247,14 +343,11 @@ final class JournalStore {
     func schedule(_ lines: [String], to target: ScheduleTarget) throws {
         switch target {
         case .day(let day):
-            let page = Page.daily(day)
-            let text = exists(page) ? read(page) : Templates.daily(day)
-            try write(Migration.append(lines, to: text), to: page)
+            try update(.daily(day)) { Migration.append(lines, to: $0 ?? Templates.daily(day)) }
         case .month(let month) where exists(.monthly(month)):
-            let text = read(.monthly(month))
-            try write(insertAtEndOfTasks(lines, in: text), to: .monthly(month))
+            try update(.monthly(month)) { insertAtEndOfTasks(lines, in: $0 ?? Templates.monthly(month)) }
         case .month(let month):
-            try write(FutureLog.add(lines, month: month, to: read(.future)), to: .future)
+            try update(.future) { FutureLog.add(lines, month: month, to: $0 ?? "") }
         }
     }
 
@@ -286,9 +379,7 @@ final class JournalStore {
             line = "• " + trimmed
         }
 
-        let page = Page.daily(today)
-        let text = exists(page) ? read(page) : Templates.daily(today)
-        try write(Migration.append([line], to: text), to: page)
+        try update(.daily(today)) { Migration.append([line], to: $0 ?? Templates.daily(today)) }
     }
 
     // MARK: - Search

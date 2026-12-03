@@ -57,7 +57,7 @@ final class QuickCapture: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: QuickCaptureView(
             targets: targets,
-            onSubmit: { [weak self] entry, root in self?.submit(entry, to: root) },
+            onSubmit: { [weak self] entry, root in self?.submit(entry, to: root) ?? nil },
             onCancel: { [weak self] in self?.close() }
         ))
 
@@ -86,15 +86,21 @@ final class QuickCapture: NSObject, NSWindowDelegate {
             .map { URL(fileURLWithPath: $0) }
     }
 
-    private func submit(_ entry: String, to root: URL) {
-        if let model = JournalModel.liveModel(for: root) {
-            model.quickCapture(entry)
-        } else {
-            let store = JournalStore(root: root)
-            store.runMigrations(today: Day.today())
-            try? store.quickCapture(entry, today: Day.today())
+    /// Adds the entry and closes the panel, or returns why it couldn't be added.
+    private func submit(_ entry: String, to root: URL) -> String? {
+        do {
+            if let model = JournalModel.liveModel(for: root) {
+                try model.quickCapture(entry)
+            } else {
+                let store = JournalStore(root: root)
+                store.runMigrations(today: Day.today())
+                try store.quickCapture(entry, today: Day.today())
+            }
+            close()
+            return nil
+        } catch {
+            return "Couldn't add it to today. \(error.localizedDescription)"
         }
-        close()
     }
 }
 
@@ -106,11 +112,13 @@ private final class CapturePanel: NSPanel {
 private struct QuickCaptureView: View {
     /// The journals to choose from, the default first.
     let targets: [URL]
-    let onSubmit: (String, URL) -> Void
+    /// Returns what went wrong, if anything.
+    let onSubmit: (String, URL) -> String?
     let onCancel: () -> Void
 
     @State private var entry = ""
     @State private var chosen = 0
+    @State private var problem: String?
     @FocusState private var focused: Bool
 
     /// ⌘1–⌘9 pick a journal, so only the first nine get a shortcut.
@@ -122,11 +130,11 @@ private struct QuickCaptureView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 22))
                 .focused($focused)
-                .onSubmit { onSubmit(entry, targets[chosen]) }
+                .onSubmit { submit() }
                 .onExitCommand { onCancel() }
             HStack(spacing: 4) {
                 journalMenu
-                Text("· today   ·   plain text = task,  - note,  o event,  x done")
+                Text(problem ?? "· today   ·   plain text = task,  - note,  o event,  x done")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -172,6 +180,12 @@ private struct QuickCaptureView: View {
         }
         .opacity(0)
         .accessibilityHidden(true)
+    }
+
+    private func submit() {
+        problem = onSubmit(entry, targets[chosen])
+        // Return takes the focus away; the entry is still there to try again
+        if problem != nil { DispatchQueue.main.async { focused = true } }
     }
 
     private func name(of index: Int) -> String {
