@@ -56,11 +56,16 @@ enum PageEditing {
         return Edit(typed, bullet)
     }
 
-    /// Backspace: right after an empty bullet, removes the whole bullet.
+    /// Backspace: right after an empty bullet, removes the whole bullet; in the indent, one level of it.
     static func backspace(in text: String, at caret: Int) -> Edit? {
         let string = text as NSString
         let line = lineRange(at: caret, in: string)
         let lineText = string.substring(with: line)
+
+        let before = string.substring(with: NSRange(location: line.location, length: caret - line.location))
+        if before.hasSuffix("  "), before.allSatisfy({ $0 == " " || $0 == "\t" }) {
+            return Edit(NSRange(location: caret - 2, length: 2), "")
+        }
         guard caret == NSMaxRange(line), lineText.hasSuffix(" "), let bullet = BulletLine.parse(lineText),
               bullet.text.isEmpty, !isCode(at: caret, in: text) else { return nil }
         return Edit(line, bullet.indent)

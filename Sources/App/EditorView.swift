@@ -542,18 +542,12 @@ final class BujoTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
-        // Backspace right after an empty bullet ("  • ") removes the whole bullet
+        // An empty bullet or a level of indent goes in one press
         let selection = selectedRange()
-        if selection.length == 0, !hasMarkedText(), codeBlock(at: selection.location) == nil {
-            let line = lineRange(at: selection.location)
-            let lineText = nsString.substring(with: line)
-            if NSMaxRange(line) == selection.location, let bullet = BulletLine.parse(lineText),
-               bullet.text.isEmpty, lineText.hasSuffix(" ") {
-                if replace(line, with: bullet.indent) {
-                    setSelectedRange(NSRange(location: line.location + (bullet.indent as NSString).length, length: 0))
-                }
-                return
-            }
+        if selection.length == 0, !hasMarkedText(),
+           let edit = PageEditing.backspace(in: string, at: selection.location) {
+            if replace(edit.range, with: edit.text) { setSelectedRange(edit.selection) }
+            return
         }
         super.deleteBackward(sender)
         updateMentionPopup(opening: true)
