@@ -168,7 +168,7 @@ final class BujoTextView: NSTextView {
     static func makePage() -> (NSScrollView, BujoTextView) {
         // TextKit 1 stack, built by hand so we can use our NSTextView subclass
         let storage = NSTextStorage()
-        let layoutManager = NSLayoutManager()
+        let layoutManager = FoldingLayoutManager()
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(containerSize: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
