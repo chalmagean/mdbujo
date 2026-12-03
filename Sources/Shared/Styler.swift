@@ -12,23 +12,52 @@ extension NSAttributedString.Key {
 /// Live styling of BuJo Markdown: the text stays plain, attributes make it readable.
 /// With a paper grid on (see `Paper`), every line height and column snaps to the grid.
 enum Styler {
-    #if os(macOS)
-    static let bodySize: CGFloat = 15
-    #else
-    static let bodySize: CGFloat = 17
-    #endif
-    static let bodyFont = NSFont.systemFont(ofSize: bodySize)
-    static let boldFont = NSFont.systemFont(ofSize: bodySize, weight: .semibold)
-    static let eventSymbolFont = NSFont.systemFont(ofSize: bodySize - 5, weight: .bold)
-    static let monoFont = NSFont.monospacedSystemFont(ofSize: bodySize - 1, weight: .regular)
-    static let italicFont: NSFont = {
-        #if os(macOS)
-        let descriptor = bodyFont.fontDescriptor.withSymbolicTraits(.italic)
-        return NSFont(descriptor: descriptor, size: bodySize) ?? bodyFont
-        #else
-        return UIFont.italicSystemFont(ofSize: bodySize)
-        #endif
-    }()
+    static var bodySize: CGFloat { fonts.size }
+    static var bodyFont: NSFont { fonts.body }
+    static var boldFont: NSFont { fonts.bold }
+    static var eventSymbolFont: NSFont { fonts.eventSymbol }
+    static var monoFont: NSFont { fonts.mono }
+    static var italicFont: NSFont { fonts.italic }
+
+    /// How much larger than standard the text is, for the columns that hold it.
+    private static var scale: CGFloat { fonts.size / TextSize.standard }
+
+    /// The fonts for the chosen text size, made again only when it changes.
+    private static var fonts: Fonts {
+        let size = CGFloat(TextSize.current)
+        if let cachedFonts, cachedFonts.size == size { return cachedFonts }
+        let fonts = Fonts(size: size)
+        cachedFonts = fonts
+        return fonts
+    }
+    private static var cachedFonts: Fonts?
+
+    private struct Fonts {
+        let size: CGFloat
+        let body, bold, eventSymbol, mono, italic: NSFont
+        /// The monthly calendar's day numbers and weekdays, and how wide they get.
+        let day, weekday: NSFont
+        let digitWidth, widestWeekday: CGFloat
+
+        init(size: CGFloat) {
+            self.size = size
+            body = NSFont.systemFont(ofSize: size)
+            bold = NSFont.systemFont(ofSize: size, weight: .semibold)
+            eventSymbol = NSFont.systemFont(ofSize: size - 5, weight: .bold)
+            mono = NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular)
+            #if os(macOS)
+            italic = NSFont(descriptor: body.fontDescriptor.withSymbolicTraits(.italic), size: size) ?? body
+            #else
+            italic = UIFont.italicSystemFont(ofSize: size)
+            #endif
+
+            let weekday = NSFont.systemFont(ofSize: size - 2, weight: .medium)
+            self.weekday = weekday
+            day = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+            digitWidth = Styler.width("0", day)
+            widestWeekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { Styler.width($0, weekday) }.max()!
+        }
+    }
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
         [.font: bodyFont, .foregroundColor: Theme.current.text, .paragraphStyle: paragraph()]
@@ -147,9 +176,9 @@ enum Styler {
     /// [signifier gutter][indent levels][bullet column][text…]. On a grid each is one cell,
     /// with the symbols centred in their cell.
     private enum BulletColumns {
-        static var signifierWidth: CGFloat { Paper.grid ?? 16 }
-        static var levelWidth: CGFloat { Paper.grid ?? 24 }
-        static var symbolWidth: CGFloat { Paper.grid ?? 22 }
+        static var signifierWidth: CGFloat { Paper.grid ?? 16 * scale }
+        static var levelWidth: CGFloat { Paper.grid ?? 24 * scale }
+        static var symbolWidth: CGFloat { Paper.grid ?? 22 * scale }
 
         /// Offset that centres a glyph in its grid cell (none without a grid).
         static func centring(_ glyphWidth: CGFloat, in cell: CGFloat) -> CGFloat {
@@ -259,10 +288,10 @@ enum Styler {
     /// day numbers right-aligned, weekdays in their own column, and entries on one left edge.
     /// On a grid the columns are whole cells. Only attributes change; the file keeps "06 Sun …".
     private enum CalendarColumns {
-        static let dayFont = NSFont.monospacedDigitSystemFont(ofSize: bodySize, weight: .medium)
-        static let weekdayFont = NSFont.systemFont(ofSize: bodySize - 2, weight: .medium)
-        static let digitWidth = width("0", dayFont)
-        static let widestWeekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map { width($0, weekdayFont) }.max()!
+        static var dayFont: NSFont { fonts.day }
+        static var weekdayFont: NSFont { fonts.weekday }
+        static var digitWidth: CGFloat { fonts.digitWidth }
+        static var widestWeekday: CGFloat { fonts.widestWeekday }
 
         /// Where a two-digit day number starts (digits are right-aligned against the weekday).
         static var dayStart: CGFloat {

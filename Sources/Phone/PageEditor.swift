@@ -38,9 +38,7 @@ final class PageTextView: UITextView {
 
         let textView = PageTextView(frame: .zero, textContainer: container)
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 40, right: 16)
-        textView.backgroundColor = Theme.current.background
-        textView.linkTextAttributes = [.foregroundColor: Theme.current.link]
-        textView.typingAttributes = Styler.baseAttributes
+        textView.applyTheme()
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
         // These would change the Markdown as it's typed
@@ -48,6 +46,15 @@ final class PageTextView: UITextView {
         textView.smartDashesType = .no
         textView.smartInsertDeleteType = .no
         return textView
+    }
+
+    /// Puts the current theme's colours on the page (the text itself is coloured by `Styler`).
+    func applyTheme() {
+        let theme = Theme.current
+        backgroundColor = theme.background
+        tintColor = theme.isSystem ? nil : theme.accent
+        linkTextAttributes = [.foregroundColor: theme.link]
+        typingAttributes = Styler.baseAttributes
     }
 
     /// When the keyboard takes part of the page, the caret stays in view.
@@ -81,7 +88,14 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
 
         journal.replaceEditorText = { [weak self] in self?.replaceText() }
         journal.hideKeyboard = { [weak self] in self?.textView.resignFirstResponder() }
+        NotificationCenter.default.addObserver(self, selector: #selector(appearanceSettingsChanged),
+                                               name: .appearanceSettingsChanged, object: nil)
         loadIfNeeded()
+    }
+
+    @objc private func appearanceSettingsChanged() {
+        textView.applyTheme()
+        Styler.styleAll(textView.textStorage)
     }
 
     // MARK: - Showing the page

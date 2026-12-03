@@ -60,6 +60,7 @@ final class Library: ObservableObject {
 struct RootView: View {
     @ObservedObject var library: Library
     @State private var isChoosing = false
+    @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
 
     var body: some View {
         Group {
@@ -77,6 +78,7 @@ struct RootView: View {
                 }
             }
         }
+        .themed(Theme.named(themeID))
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let folder): library.choose(folder)
