@@ -312,21 +312,23 @@ struct SidebarView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } header: {
-                HStack {
-                    Button { model.isShowingWaiting = false } label: {
-                        Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly)
+                // The whole "< Waiting" row is the back button, not just the chevron glyph
+                Button { model.isShowingWaiting = false } label: {
+                    HStack {
+                        Image(systemName: "chevron.left")
+                        Text("Waiting")
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
-                    .help("Back to the pages")
-                    Text("Waiting")
-                    Spacer()
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Back to the pages")
             }
 
             ForEach(model.waiting, id: \.person) { group in
                 Section {
                     ForEach(group.entries, id: \.self) { hit in
-                        hitButton(hit, showsPage: true)
+                        hitButton(hit, showsPage: false)
                     }
                 } header: {
                     if let person = group.person {
