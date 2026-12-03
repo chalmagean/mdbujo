@@ -7,10 +7,13 @@ struct JournalScreen: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var isSidebarOpen = false
+    @State private var isChoosingLook = false
+    @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
     /// How far a finger has dragged the sidebar.
     @GestureState private var drag: CGFloat = 0
 
     private let sidebarWidth: CGFloat = 320
+    private var theme: Theme { Theme.named(themeID) }
 
     /// How much of the sidebar shows.
     private var revealed: CGFloat {
@@ -21,6 +24,7 @@ struct JournalScreen: View {
         ZStack(alignment: .leading) {
             NavigationStack {
                 content
+                    .background(Color(theme.background).ignoresSafeArea())
                     .navigationTitle(journal.name)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { toolbar }
@@ -45,6 +49,7 @@ struct JournalScreen: View {
             sidebar
         }
         .animation(.snappy(duration: 0.28), value: revealed)
+        .sheet(isPresented: $isChoosingLook) { AppearanceScreen() }
         .alert("Something went wrong", isPresented: isPresent($journal.errorMessage)) {
             Button("OK") {}
         } message: {
@@ -72,12 +77,15 @@ struct JournalScreen: View {
         } chooseFolder: {
             isSidebarOpen = false
             chooseFolder()
+        } openSettings: {
+            isSidebarOpen = false
+            isChoosingLook = true
         }
         .frame(width: sidebarWidth)
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 28,
                                    topTrailingRadius: 28, style: .continuous)
-                .fill(Color(Theme.current.sidebar))
+                .fill(Color(theme.sidebar))
                 .shadow(color: .black.opacity(revealed > 0 ? 0.2 : 0), radius: 20)
                 .ignoresSafeArea()
         }

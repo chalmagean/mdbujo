@@ -161,6 +161,24 @@ extension NSColor {
     }
 }
 
+// MARK: - Text size
+
+/// The size of ordinary text; headings without a size of their own follow it.
+enum TextSize {
+    static let key = "text.size"
+    static let range: ClosedRange<Double> = 13...26
+    #if os(macOS)
+    static let standard: Double = 15
+    #else
+    static let standard: Double = 17
+    #endif
+
+    static var current: Double {
+        let stored = UserDefaults.standard.double(forKey: key)
+        return stored > 0 ? min(max(stored, range.lowerBound), range.upperBound) : standard
+    }
+}
+
 // MARK: - Headings
 
 /// How heavy a heading's font is, as offered in Settings.
