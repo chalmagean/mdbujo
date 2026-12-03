@@ -2,7 +2,8 @@ import Foundation
 
 /// The kinds of rapid-logging bullets, each written as a BuJo symbol.
 enum Bullet: CaseIterable, Equatable {
-    case task, done, migrated, scheduled, event, note
+    /// `waiting` is a task someone else has to do first: "~ Contract back from @Mike".
+    case task, done, migrated, scheduled, event, note, waiting
 
     var symbol: Character {
         switch self {
@@ -12,6 +13,7 @@ enum Bullet: CaseIterable, Equatable {
         case .scheduled: return "<"
         case .event: return "○"
         case .note: return "–"
+        case .waiting: return "~"
         }
     }
 
@@ -23,6 +25,7 @@ enum Bullet: CaseIterable, Equatable {
         case "<": self = .scheduled
         case "○": self = .event
         case "–", "-": self = .note
+        case "~": self = .waiting
         default: return nil
         }
     }
@@ -63,7 +66,11 @@ struct BulletLine: Equatable {
         bullet == .task && text.count >= 4 && text.hasPrefix("~~") && text.hasSuffix("~~")
     }
 
+    /// A task of yours still to do: what the migration pills count.
     var isOpenTask: Bool { bullet == .task && !isCancelled }
+
+    /// Still unresolved: an open task, or something you're waiting on. Both move to a new month.
+    var isPending: Bool { isOpenTask || bullet == .waiting }
 
     var rendered: String {
         var result = indent

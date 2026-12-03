@@ -2,15 +2,15 @@ import Foundation
 
 /// Moving open tasks between pages, as text-in / text-out transformations.
 enum Migration {
-    /// Finds every open task, marks it (and its open subtasks) as migrated `>`, and returns
-    /// copies to carry forward. A task's children travel with it, minus closed subtasks.
+    /// Finds every open task and waiting entry, marks it (and its pending children) as migrated
+    /// `>`, and returns copies to carry forward. A task's children travel with it, minus closed subtasks.
     static func extractOpenTasks(from text: String) -> (updated: String, carried: [String]) {
         var lines = text.components(separatedBy: "\n")
         var carried: [String] = []
         var index = 0
 
         while index < lines.count {
-            guard let task = BulletLine.parse(lines[index]), task.isOpenTask else {
+            guard let task = BulletLine.parse(lines[index]), task.isPending else {
                 index += 1
                 continue
             }
@@ -36,7 +36,7 @@ enum Migration {
                     continue
                 }
                 carried.append(dropIndent(lines[childIndex], width: baseWidth))
-                if let child, child.isOpenTask {
+                if let child, child.isPending {
                     lines[childIndex] = markedMigrated(child)
                 }
             }
@@ -47,7 +47,8 @@ enum Migration {
         return (lines.joined(separator: "\n"), carried)
     }
 
-    /// How many open tasks (`•`, not cancelled) a page has, at any depth.
+    /// How many open tasks (`•`, not cancelled) a page has, at any depth. Waiting entries (`~`)
+    /// aren't counted: they're in someone else's hands.
     static func openTaskCount(in text: String) -> Int {
         text.components(separatedBy: "\n").count { BulletLine.parse($0)?.isOpenTask == true }
     }

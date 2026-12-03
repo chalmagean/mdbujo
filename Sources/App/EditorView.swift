@@ -543,6 +543,7 @@ final class BujoTextView: NSTextView {
     @objc func bujoMakeTask(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .task) } }
     @objc func bujoMakeEvent(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .event) } }
     @objc func bujoMakeNote(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .note) } }
+    @objc func bujoMakeWaiting(_ sender: Any?) { transformSelectedLines { LineEditing.setBullet($0, to: .waiting) } }
     @objc func bujoToggleMigrated(_ sender: Any?) { transformSelectedLines(LineEditing.toggleMigrated) }
     @objc func bujoToggleCancelled(_ sender: Any?) { transformSelectedLines(LineEditing.toggleCancelled) }
     @objc func bujoTogglePriority(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .priority) } }
@@ -576,6 +577,6 @@ final class BujoTextView: NSTextView {
 }
 
 private extension Bullet {
-    /// Whether ⌥-clicking the bullet toggles it done: only tasks can be done.
-    var togglesDone: Bool { self == .task || self == .done }
+    /// Whether ⌥-clicking the bullet toggles it done: only tasks and waiting entries can be done.
+    var togglesDone: Bool { self == .task || self == .done || self == .waiting }
 }
