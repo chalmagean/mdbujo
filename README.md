@@ -49,6 +49,15 @@ Acme Corp/
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are styled.
 
+## Code blocks
+
+Type ` ``` ` and a language, like ` ```rust `, then Return: the closing fence is added for you. Code
+is coloured like on GitHub, light or dark to match the theme, and nothing in it counts as a task,
+a heading or a person. Rust, Swift, Ruby, Python, JavaScript, TypeScript, Go, C, C++, C#,
+Objective-C, Java, Kotlin, Scala, Dart, PHP, Zig, Lua, Elixir, Haskell, R, shell, SQL, JSON, YAML,
+TOML, HTML, CSS, Dockerfile, Makefile and diff are recognised, by name or the usual short form
+(`rs`, `rb`, `py`, `ts`, `sh`…). Any other language is shown uncoloured.
+
 ## People
 
 Write `@Mike` to mention someone. A name is one word, optionally followed by an initial with a

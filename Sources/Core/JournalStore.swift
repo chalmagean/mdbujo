@@ -264,7 +264,7 @@ final class JournalStore {
         guard let heading = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## Tasks" }) else {
             return Migration.insert(newLines, into: text, underHeading: "## Tasks")
         }
-        let sectionEnd = lines[(heading + 1)...].firstIndex { $0.hasPrefix("#") } ?? lines.count
+        let sectionEnd = CodeBlocks.masked(lines)[(heading + 1)...].firstIndex { $0.hasPrefix("#") } ?? lines.count
         let lastContent = lines[(heading + 1)..<sectionEnd].lastIndex { !isBlank($0) } ?? heading + 1
         lines.insert(contentsOf: newLines, at: lastContent + 1)
         return lines.joined(separator: "\n")
@@ -300,7 +300,8 @@ final class JournalStore {
         guard !needle.isEmpty else { return [] }
 
         let matches: (String) -> Bool
-        if let person = Mentions.person(inQuery: needle) {
+        let person = Mentions.person(inQuery: needle)
+        if let person {
             let key = Mentions.key(person)
             matches = { line in Mentions.names(in: line).contains { Mentions.key($0) == key } }
         } else {
@@ -309,7 +310,10 @@ final class JournalStore {
 
         var hits: [SearchHit] = []
         for page in allPages() where exists(page) {
-            for (index, line) in read(page).components(separatedBy: "\n").enumerated() where matches(line) {
+            let lines = read(page).components(separatedBy: "\n")
+            // Text is found in code too, but an "@State" there isn't a person
+            let searched = person == nil ? lines : CodeBlocks.masked(lines)
+            for (index, line) in lines.enumerated() where matches(searched[index]) {
                 hits.append(SearchHit(page: page, lineIndex: index, line: line))
                 if hits.count >= limit { return hits }
             }
@@ -325,7 +329,7 @@ final class JournalStore {
         var pageCounts: [String: Int] = [:]
         for page in allPages() where exists(page) {
             var onThisPage = Set<String>()
-            for name in Mentions.names(in: read(page)) {
+            for name in Mentions.names(in: CodeBlocks.masked(read(page))) {
                 let key = Mentions.key(name)
                 spellings[key, default: [:]][name, default: 0] += 1
                 onThisPage.insert(key)
@@ -376,7 +380,7 @@ final class JournalStore {
     private func waitingEntries() -> [SearchHit] {
         var entries: [SearchHit] = []
         for page in allPages() where exists(page) {
-            for (index, line) in read(page).components(separatedBy: "\n").enumerated()
+            for (index, line) in CodeBlocks.masked(read(page).components(separatedBy: "\n")).enumerated()
             where BulletLine.parse(line)?.bullet == .waiting {
                 entries.append(SearchHit(page: page, lineIndex: index, line: line))
             }

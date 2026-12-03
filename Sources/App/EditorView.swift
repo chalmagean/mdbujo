@@ -41,6 +41,9 @@ struct EditorView: NSViewRepresentable {
         weak var textView: BujoTextView?
         var loadedToken: UUID?
         private var isLoading = false
+        /// The page's code fences when it was last styled, and where it was edited since.
+        private var styledFences: [String] = []
+        private var editedLocation: Int?
 
         init(model: JournalModel) {
             self.model = model
@@ -62,6 +65,7 @@ struct EditorView: NSViewRepresentable {
             isLoading = true
             storage.setAttributedString(NSAttributedString(string: model.text, attributes: Styler.baseAttributes))
             Styler.styleAll(storage)
+            styledFences = CodeBlocks.fences(in: model.text)
             isLoading = false
             textView.undoManager?.removeAllActions()
 
@@ -82,6 +86,25 @@ struct EditorView: NSViewRepresentable {
                          range editedRange: NSRange, changeInLength delta: Int) {
             guard editedMask.contains(.editedCharacters) else { return }
             Styler.style(textStorage, in: editedRange)
+            editedLocation = editedRange.location
+        }
+
+        /// An edit can recolour lines it didn't touch: a fence turns the lines after it into code
+        /// (or back), and a quote or comment can run on through its block.
+        private func restyleCode(in textView: BujoTextView) {
+            guard let storage = textView.textStorage else { return }
+            let fences = CodeBlocks.fences(in: textView.string)
+            if fences != styledFences {
+                styledFences = fences
+                Styler.styleAll(storage)
+                textView.needsDisplay = true   // the panels behind the code
+            } else if let editedLocation, let block = textView.codeBlock(at: editedLocation) {
+                storage.beginEditing()
+                Styler.style(storage, in: block.range)
+                storage.endEditing()
+                textView.needsDisplay = true
+            }
+            editedLocation = nil
         }
 
         /// Edits never happen inside a fold out of sight: touching one unfolds it first.
@@ -91,11 +114,13 @@ struct EditorView: NSViewRepresentable {
             return true
         }
 
-        /// Code between backticks isn't prose: misspellings there aren't marked.
+        /// Code isn't prose: misspellings between backticks or in a code block aren't marked.
         func textView(_ textView: NSTextView, shouldSetSpellingState value: Int,
                       range affectedCharRange: NSRange) -> Int {
-            guard value != 0, InlineCode.isInCode(affectedCharRange, in: textView.string) else { return value }
-            return 0
+            guard value != 0 else { return value }
+            let isCode = InlineCode.isInCode(affectedCharRange, in: textView.string)
+                || (textView as? BujoTextView)?.codeBlock(at: affectedCharRange.location) != nil
+            return isCode ? 0 : value
         }
 
         /// The caret skips over folded lines.
@@ -125,6 +150,7 @@ struct EditorView: NSViewRepresentable {
         @MainActor
         func textDidChange(_ notification: Notification) {
             guard !isLoading, let textView else { return }
+            restyleCode(in: textView)
             model.textDidChange(textView.string)
         }
     }
@@ -207,12 +233,15 @@ final class BujoTextView: NSTextView {
         return lineActions[lineIndex]
     }
 
-    /// Text typed next to a fold must never inherit the fold.
+    /// Text typed next to a fold must never inherit the fold, nor text after a code block its style.
     override var typingAttributes: [NSAttributedString.Key: Any] {
         get { super.typingAttributes }
         set {
             var attributes = newValue
             attributes[.bujoFolded] = nil
+            if attributes[.bujoCode] != nil, codeBlock(at: selectedRange().location) == nil {
+                attributes = Styler.baseAttributes
+            }
             super.typingAttributes = attributes
         }
     }
@@ -245,12 +274,18 @@ final class BujoTextView: NSTextView {
     }
 
     /// Applies a line transformation to every selected line, keeping the caret in place.
-    func transformSelectedLines(_ transform: (String) -> String) {
+    /// Lines of code are left alone unless `includingCode` is set.
+    func transformSelectedLines(includingCode: Bool = false, _ transform: (String) -> String) {
         let selection = selectedRange()
         var block = nsString.lineRange(for: selection)
         if nsString.substring(with: block).hasSuffix("\n") { block.length -= 1 }
         let original = nsString.substring(with: block)
-        let updated = original.components(separatedBy: "\n").map(transform).joined(separator: "\n")
+        let codeBlocks = includingCode ? [] : CodeBlocks.find(in: string)
+        var location = block.location
+        let updated = original.components(separatedBy: "\n").map { line -> String in
+            defer { location += (line as NSString).length + 1 }
+            return codeBlocks.contains { NSLocationInRange(location, $0.range) } ? line : transform(line)
+        }.joined(separator: "\n")
         guard updated != original else { return }
 
         let distanceFromEnd = NSMaxRange(block) - NSMaxRange(selection)
@@ -286,6 +321,25 @@ final class BujoTextView: NSTextView {
         let line = lineRange(at: caret)
         let lineText = nsString.substring(with: line)
 
+        // Return after a new ``` line adds the closing fence, with the caret between them
+        if caret == NSMaxRange(line), lineText.contains("```") {
+            let lineIndex = nsString.substring(to: line.location).components(separatedBy: "\n").count - 1
+            if CodeBlocks.needsClosingFence(line: lineIndex, in: string.components(separatedBy: "\n")) {
+                let indent = String(lineText.prefix { $0 == " " || $0 == "\t" })
+                let opening = "\n" + indent
+                if replace(selectedRange(), with: opening + "\n" + CodeBlocks.closingFence(for: lineText)) {
+                    setSelectedRange(NSRange(location: caret + (opening as NSString).length, length: 0))
+                }
+                return
+            }
+        }
+
+        // In code, Return only keeps the indent
+        if codeBlock(at: caret) != nil {
+            let beforeCaret = nsString.substring(with: NSRange(location: line.location, length: caret - line.location))
+            return insertText("\n" + beforeCaret.prefix { $0 == " " || $0 == "\t" }, replacementRange: selectedRange())
+        }
+
         // With the caret inside the indent/bullet prefix, just open a line above
         if let bullet = BulletLine.parse(lineText), !bullet.text.isEmpty {
             let textStart = (bullet.rendered as NSString).length - (bullet.text as NSString).length
@@ -315,7 +369,8 @@ final class BujoTextView: NSTextView {
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         // Typing a space after ".", "-", "o" or "x" at the start of a line makes it a bullet
-        if let typed = insertString as? String, typed == " ", !hasMarkedText(), selectedRange().length == 0 {
+        if let typed = insertString as? String, typed == " ", !hasMarkedText(), selectedRange().length == 0,
+           codeBlock(at: selectedRange().location) == nil {
             let caret = selectedRange().location
             let line = lineRange(at: caret)
             let beforeCaret = nsString.substring(with: NSRange(location: line.location, length: caret - line.location))
@@ -348,7 +403,7 @@ final class BujoTextView: NSTextView {
     private func partialMention(endingAt end: Int) -> (mention: PartialMention, range: NSRange)? {
         let line = lineRange(at: end)
         let before = nsString.substring(with: NSRange(location: line.location, length: end - line.location))
-        guard let mention = Mentions.partial(beforeCaret: before) else { return nil }
+        guard let mention = Mentions.partial(beforeCaret: before), codeBlock(at: end) == nil else { return nil }
         let length = (mention.typed as NSString).length
         return (mention, NSRange(location: end - length, length: length))
     }
@@ -439,10 +494,11 @@ final class BujoTextView: NSTextView {
         if mentionPopup?.isVisible == true { updateMentionPopup(opening: false) }
     }
 
-    /// Pasted Markdown checkboxes (`- [ ] task`, `- [x] done`) arrive as BuJo bullets.
+    /// Pasted Markdown checkboxes (`- [ ] task`, `- [x] done`) arrive as BuJo bullets, except in code.
     override func paste(_ sender: Any?) {
         guard let pasted = NSPasteboard.general.string(forType: .string) else { return super.paste(sender) }
-        insertText(LineEditing.convertingMarkdownTasks(pasted), replacementRange: selectedRange())
+        let isCode = codeBlock(at: selectedRange().location) != nil
+        insertText(isCode ? pasted : LineEditing.convertingMarkdownTasks(pasted), replacementRange: selectedRange())
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
@@ -452,21 +508,21 @@ final class BujoTextView: NSTextView {
     override func insertTab(_ sender: Any?) {
         let selection = selectedRange()
         let line = nsString.substring(with: lineRange(at: selection.location))
-        if selection.length > 0 || BulletLine.parse(line) != nil {
-            transformSelectedLines(LineEditing.indent)
+        if selection.length > 0 || (BulletLine.parse(line) != nil && codeBlock(at: selection.location) == nil) {
+            transformSelectedLines(includingCode: true, LineEditing.indent)
         } else {
             insertText("  ", replacementRange: selection)
         }
     }
 
     override func insertBacktab(_ sender: Any?) {
-        transformSelectedLines(LineEditing.outdent)
+        transformSelectedLines(includingCode: true, LineEditing.outdent)
     }
 
     override func deleteBackward(_ sender: Any?) {
         // Backspace right after an empty bullet ("  • ") removes the whole bullet
         let selection = selectedRange()
-        if selection.length == 0, !hasMarkedText() {
+        if selection.length == 0, !hasMarkedText(), codeBlock(at: selection.location) == nil {
             let line = lineRange(at: selection.location)
             let lineText = nsString.substring(with: line)
             if NSMaxRange(line) == selection.location, let bullet = BulletLine.parse(lineText),
@@ -531,6 +587,7 @@ final class BujoTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         drawPaper(in: rect)
+        drawCodePanels(in: rect)
     }
 
     // MARK: - Cursor over bullets
@@ -578,7 +635,7 @@ final class BujoTextView: NSTextView {
         let index = layoutManager.characterIndexForGlyph(at: glyph)
         guard index < nsString.length else { return nil }
         let line = lineRange(at: index)
-        guard let bullet = BulletLine.parse(nsString.substring(with: line)) else { return nil }
+        guard let bullet = BulletLine.parse(nsString.substring(with: line)), codeBlock(at: index) == nil else { return nil }
         let symbolOffset = (bullet.indent as NSString).length + (bullet.signifier == nil ? 0 : 2)
         return index == line.location + symbolOffset ? (index, line, bullet.bullet) : nil
     }
@@ -594,14 +651,20 @@ final class BujoTextView: NSTextView {
     @objc func bujoToggleCancelled(_ sender: Any?) { transformSelectedLines(LineEditing.toggleCancelled) }
     @objc func bujoTogglePriority(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .priority) } }
     @objc func bujoToggleInspiration(_ sender: Any?) { transformSelectedLines { LineEditing.toggleSignifier($0, .inspiration) } }
-    @objc func bujoIndent(_ sender: Any?) { transformSelectedLines(LineEditing.indent) }
-    @objc func bujoOutdent(_ sender: Any?) { transformSelectedLines(LineEditing.outdent) }
+    @objc func bujoIndent(_ sender: Any?) { transformSelectedLines(includingCode: true, LineEditing.indent) }
+    @objc func bujoOutdent(_ sender: Any?) { transformSelectedLines(includingCode: true, LineEditing.outdent) }
 
     /// Schedules the open tasks on the selected lines to a future day or month.
     @objc func bujoSchedule(_ sender: Any?) {
         var block = nsString.lineRange(for: selectedRange())
         if nsString.substring(with: block).hasSuffix("\n") { block.length -= 1 }
+        let codeBlocks = CodeBlocks.find(in: string)
+        var location = block.location
         let tasks = nsString.substring(with: block).components(separatedBy: "\n")
+            .filter { line in
+                defer { location += (line as NSString).length + 1 }
+                return !codeBlocks.contains { NSLocationInRange(location, $0.range) }
+            }
             .compactMap(BulletLine.parse)
             .filter(\.isOpenTask)
             .map { line -> String in

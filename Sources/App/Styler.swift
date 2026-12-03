@@ -43,9 +43,24 @@ enum Styler {
     static func style(_ storage: NSTextStorage, in range: NSRange) {
         let text = storage.string as NSString
         let lines = text.lineRange(for: range)
-        text.enumerateSubstrings(in: lines, options: [.byLines, .substringNotRequired]) { _, lineRange, _, _ in
-            styleLine(storage, lineRange: lineRange)
+        let blocks = CodeBlocks.find(in: storage.string).filter { NSIntersectionRange($0.range, lines).length > 0 }
+        let codeXs = blocks.map { codeX(of: $0, in: text) }
+        text.enumerateSubstrings(in: lines, options: [.byLines, .substringNotRequired]) { _, lineRange, fullRange, _ in
+            let code = blocks.firstIndex { NSLocationInRange(lineRange.location, $0.range) }
+            keepingFolds(storage, in: fullRange) {
+                if let code {
+                    styleCodeLine(storage, lineRange: fullRange, block: blocks[code], x: codeXs[code])
+                } else {
+                    // A line that was code: its line break still has the code's indent
+                    if fullRange.length > 0,
+                       storage.attribute(.bujoCode, at: NSMaxRange(fullRange) - 1, effectiveRange: nil) != nil {
+                        storage.setAttributes(baseAttributes, range: fullRange)
+                    }
+                    styleLine(storage, lineRange: lineRange)
+                }
+            }
         }
+        blocks.forEach { colorCode(storage, block: $0, in: lines) }
     }
 
     static func styleAll(_ storage: NSTextStorage) {
@@ -56,14 +71,17 @@ enum Styler {
 
     // MARK: - Lines
 
-    private static func styleLine(_ storage: NSTextStorage, lineRange: NSRange) {
-        // Folding is view state, not style: keep it across the restyle
+    /// Folding is view state, not style: keep it across the restyle.
+    private static func keepingFolds(_ storage: NSTextStorage, in range: NSRange, restyle: () -> Void) {
         var foldedRanges: [NSRange] = []
-        storage.enumerateAttribute(.bujoFolded, in: lineRange) { value, range, _ in
+        storage.enumerateAttribute(.bujoFolded, in: range) { value, range, _ in
             if value != nil { foldedRanges.append(range) }
         }
-        defer { foldedRanges.forEach { storage.addAttribute(.bujoFolded, value: true, range: $0) } }
+        restyle()
+        foldedRanges.forEach { storage.addAttribute(.bujoFolded, value: true, range: $0) }
+    }
 
+    private static func styleLine(_ storage: NSTextStorage, lineRange: NSRange) {
         storage.setAttributes(baseAttributes, range: lineRange)
         guard lineRange.length > 0 else { return }
         let line = (storage.string as NSString).substring(with: lineRange)
@@ -122,6 +140,16 @@ enum Styler {
         }
     }
 
+    /// Where the bullets of a nesting level start, past the signifier gutter.
+    static func bulletX(level: Int) -> CGFloat {
+        BulletColumns.signifierWidth + CGFloat(level) * BulletColumns.levelWidth
+    }
+
+    /// Where the text after those bullets starts.
+    static func bulletTextX(level: Int) -> CGFloat {
+        bulletX(level: level) + BulletColumns.symbolWidth
+    }
+
     /// `bulletX` overrides where the bullet sits (used for entries under a calendar day).
     private static func styleBullet(_ storage: NSTextStorage, lineRange: NSRange, bullet: BulletLine,
                                     bulletX overrideX: CGFloat? = nil) {
@@ -132,7 +160,7 @@ enum Styler {
         let spaceWidth = width(" ", bodyFont)
 
         // Where this line's bullet column starts: past the signifier gutter and its nesting level
-        let bulletX = overrideX ?? BulletColumns.signifierWidth + CGFloat(bullet.level) * BulletColumns.levelWidth
+        let bulletX = overrideX ?? self.bulletX(level: bullet.level)
         let textX = bulletX + BulletColumns.symbolWidth
 
         // Indent spaces take no room themselves; the paragraph indent places the line instead
@@ -200,7 +228,7 @@ enum Styler {
     }
 
     /// Makes leading whitespace take no horizontal space (the paragraph indent positions the line).
-    private static func zeroWidthIndent(_ storage: NSTextStorage, location: Int, length: Int) {
+    static func zeroWidthIndent(_ storage: NSTextStorage, location: Int, length: Int) {
         let text = storage.string as NSString
         for offset in 0..<length {
             let range = NSRange(location: location + offset, length: 1)

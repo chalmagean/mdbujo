@@ -97,9 +97,13 @@ enum LineEditing {
 
     /// Turns pasted Markdown into BuJo bullets, keeping indentation: checkbox lines
     /// (`- [ ] task`, `* [x] done`, `- [-] dropped`) become tasks, plain list items
-    /// (`- item`, `* item`, `+ item`) become notes. Every other line is left as it is.
+    /// (`- item`, `* item`, `+ item`) become notes. Every other line is left as it is, and so is code.
     static func convertingMarkdownTasks(_ text: String) -> String {
-        text.components(separatedBy: "\n").map(convertingMarkdownLine).joined(separator: "\n")
+        let lines = text.components(separatedBy: "\n")
+        let codeLines = Set(CodeBlocks.find(in: text).flatMap(\.lines))
+        return lines.enumerated()
+            .map { index, line in codeLines.contains(index) ? line : convertingMarkdownLine(line) }
+            .joined(separator: "\n")
     }
 
     private static func convertingMarkdownLine(_ line: String) -> String {
