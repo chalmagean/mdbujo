@@ -319,6 +319,8 @@ final class JournalStore {
         var days: [Day] = []
         var months: [YearMonth] = []
         var collections: [String] = []
+        var people: [Person] = []
+        var waiting = 0
         /// Open tasks on today's page, in this month's log, and left on earlier days.
         var todayTasks = 0
         var monthTasks = 0
@@ -336,7 +338,7 @@ final class JournalStore {
 
         let wasAwaitingDownloads = isAwaitingDownloads
         isAwaitingDownloads = false
-        var index = Index(days: dailyDays(), months: months(), collections: collections(),
+        var index = Index(days: dailyDays(), months: months(), collections: collections(), people: people(), waiting: waitingCount(),
                           todayTasks: Migration.openTaskCount(in: read(.daily(today))),
                           monthTasks: Migration.openTaskCount(in: read(.monthly(today.yearMonth)), underHeading: "## Tasks"),
                           openTasks: openTaskCounts(before: today))

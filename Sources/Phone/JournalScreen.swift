@@ -28,14 +28,21 @@ struct JournalScreen: View {
                     .navigationTitle(journal.name)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { toolbar }
+                    .navigationDestination(item: $journal.listing) { listing in
+                        switch listing {
+                        case .search(let query): SearchScreen(journal: journal, query: query)
+                        case .waiting: WaitingScreen(journal: journal)
+                        }
+                    }
             }
             .accessibilityHidden(isSidebarOpen)
 
-            // Swiping in from the edge opens the sidebar
+            // Swiping in from the edge opens the sidebar; over a listing it goes back
             Color.clear
                 .frame(width: 16)
                 .contentShape(Rectangle())
                 .gesture(sidebarDrag)
+                .allowsHitTesting(journal.listing == nil)
                 .accessibilityHidden(true)
 
             Color.black
@@ -74,6 +81,9 @@ struct JournalScreen: View {
         Sidebar(journal: journal) { page in
             isSidebarOpen = false
             if page != journal.page { journal.open(page) }
+        } show: { listing in
+            isSidebarOpen = false
+            journal.listing = listing
         } chooseFolder: {
             isSidebarOpen = false
             chooseFolder()

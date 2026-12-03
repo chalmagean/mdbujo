@@ -38,12 +38,14 @@ struct MonthCalendarView: View {
                     Color.clear.aspectRatio(1, contentMode: .fit)
                 }
                 ForEach(month.days, id: \.self) { day in
-                    DayCell(day: day,
-                            isToday: day == today,
-                            isSelected: day == selected,
-                            hasPage: daysWithPages.contains(day),
-                            hasOpenTasks: daysWithOpenTasks.contains(day))
-                        .onTapGesture { onSelect(day) }
+                    Button { onSelect(day) } label: {
+                        DayCell(day: day,
+                                isToday: day == today,
+                                isSelected: day == selected,
+                                hasPage: daysWithPages.contains(day),
+                                hasOpenTasks: daysWithOpenTasks.contains(day))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

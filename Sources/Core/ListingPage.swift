@@ -33,10 +33,15 @@ struct ListingPage: Equatable {
 
     /// Open waiting entries, a heading per person.
     static func waiting(_ groups: [WaitingGroup]) -> ListingPage {
-        ListingPage(
+        #if os(macOS)
+        let shortcut = " (⌘4)"
+        #else
+        let shortcut = ""
+        #endif
+        return ListingPage(
             title: "Waiting",
             sections: groups.map { (heading: $0.person.map(Mentions.written) ?? "No one mentioned", hits: $0.entries) },
-            emptyMessage: "Nothing to wait for. Mark an entry with ~ (⌘4) when it's in someone else's hands.")
+            emptyMessage: "Nothing to wait for. Mark an entry with ~\(shortcut) when it's in someone else's hands.")
     }
 
     /// Search results, a heading per page in the order the pages were searched.

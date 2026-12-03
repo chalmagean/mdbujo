@@ -4,6 +4,7 @@ import SwiftUI
 struct Sidebar: View {
     @ObservedObject var journal: PhoneJournal
     let open: (Page) -> Void
+    let show: (PhoneJournal.Listing) -> Void
     let chooseFolder: () -> Void
     let openSettings: () -> Void
 
@@ -15,9 +16,13 @@ struct Sidebar: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    logs
+                    VStack(spacing: 10) {
+                        searchField
+                        logs
+                    }
                     calendar
                     section("Collections", journal.index.collections.map(Page.collection), icon: "doc.text")
+                    people
                     section("Past Months", pastMonths.map(Page.monthly), icon: "calendar")
                 }
                 .padding(.horizontal, 12)
@@ -86,12 +91,26 @@ struct Sidebar: View {
 
     // MARK: - Pages
 
+    /// Looks like a search field; tapping it opens the search screen.
+    private var searchField: some View {
+        Button { show(.search("")) } label: {
+            Label("Search", systemImage: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .background(Color(theme.background), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var logs: some View {
         VStack(spacing: 2) {
             row("Today", icon: "sun.max.fill", tint: theme.event, page: .daily(journal.today), count: journal.index.todayTasks)
             row("Monthly Log", icon: "calendar", tint: theme.priority, page: .monthly(journal.today.yearMonth),
                 count: journal.index.monthTasks)
             row("Future Log", icon: "calendar.badge.clock", tint: theme.migrated, page: .future)
+            row("Waiting", icon: "hourglass", tint: theme.tag, count: journal.index.waiting) { show(.waiting) }
         }
     }
 
@@ -111,24 +130,45 @@ struct Sidebar: View {
         journal.index.months.filter { $0 != journal.today.yearMonth }
     }
 
+    /// Everyone mentioned with an @; a name lists the lines that mention them.
+    @ViewBuilder
+    private var people: some View {
+        if !journal.index.people.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                heading("People")
+                ForEach(journal.index.people, id: \.self) { person in
+                    row(person.name, icon: "person", tint: theme.secondaryText) { show(.search(Mentions.written(person.name))) }
+                }
+            }
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder
     private func section(_ title: String, _ pages: [Page], icon: String) -> some View {
         if !pages.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 4)
-                    .accessibilityAddTraits(.isHeader)
+                heading(title)
                 ForEach(pages, id: \.self) { row($0.title, icon: icon, tint: theme.secondaryText, page: $0) }
             }
         }
     }
 
     private func row(_ title: String, icon: String, tint: UIColor, page: Page, count: Int = 0) -> some View {
-        let isOpen = page == journal.page
-        return Button { open(page) } label: {
+        row(title, icon: icon, tint: tint, isOpen: page == journal.page, count: count) { open(page) }
+    }
+
+    private func row(_ title: String, icon: String, tint: UIColor, isOpen: Bool = false, count: Int = 0,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .medium))
