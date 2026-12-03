@@ -151,7 +151,7 @@ extension BujoTextView {
         ]
         storage.enumerateAttribute(.bujoFolded, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard value != nil, range.location > 0 else { return }
-            let hidden = text.substring(with: range).components(separatedBy: "\n").count - 1
+            let hidden = text.substring(with: range).components(separatedBy: "\n").count { !isBlank($0) }
             let badge = NSAttributedString(string: "⋯ \(hidden)", attributes: attributes)
 
             // Just after the last visible character of the folded item's line
