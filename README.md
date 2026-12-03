@@ -15,16 +15,15 @@ Only the Xcode Command Line Tools are needed (no Xcode, no SwiftPM). To install,
 
 ## Journals
 
-**File ▸ Open Journal Folder…** (⌘O): pick a client or project folder. Its journal lives in
-a `Journal/` folder inside it. Each journal opens in its own window. The last one reopens at launch.
+**File ▸ Open Journal Folder…** (⌘O): pick the folder to keep the journal in. The journal's files
+go directly in that folder. Each journal opens in its own window. The last one reopens at launch.
 
 ```
 Acme Corp/
-  Journal/
-    daily/2026-12-02.md     daily log, one file per day
-    monthly/2026-12.md      monthly log: calendar + tasks
-    future.md               future log: one "## Month Year" section per month
-    collections/Ideas.md    collections: any topic page
+  daily/2026-12-02.md     daily log, one file per day
+  monthly/2026-12.md      monthly log: calendar + tasks
+  future.md               future log: one "## Month Year" section per month
+  collections/Ideas.md    collections: any topic page
 ```
 
 ## Symbols
