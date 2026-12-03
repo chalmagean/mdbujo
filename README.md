@@ -57,7 +57,14 @@ Markdown `**bold**`, `*italic*`, `` `code` ``, `[links](…)` and `#tags` are st
 
 ## Navigation
 
-⌘T today · ⌥⌘← / ⌥⌘→ previous / next day · ⇧⌘M monthly log · ⇧⌘L future log ·
-⇧⌘N new collection · sidebar search across the whole journal · calendar to jump to any day.
+| Go to | Shortcut |
+|---|---|
+| Today | ⌘T |
+| Previous / next day | ⌥⌘← / ⌥⌘→ |
+| Monthly log | ⇧⌘M |
+| Future log | ⇧⌘L |
+| New collection | ⇧⌘N |
+| Any day | the calendar in the sidebar |
+| Anything in the journal | the sidebar search |
 
 **Quick capture:** ⌃⌥B from any app adds an entry to today's page of the journal you used last.
