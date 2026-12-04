@@ -13,7 +13,8 @@ struct EditorView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
-        textView.setChecksSpelling(model.checksSpelling)
+        textView.viewMode = model.viewMode
+        textView.setChecksSpelling(model.checksSpelling && model.viewMode != .rendered)
         textView.delegate = context.coordinator
         textView.textStorage?.delegate = context.coordinator
         textView.model = model
@@ -32,9 +33,11 @@ struct EditorView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.model = model
-        if let textView = context.coordinator.textView,
-           textView.isContinuousSpellCheckingEnabled != model.checksSpelling {
-            textView.setChecksSpelling(model.checksSpelling)
+        if let textView = context.coordinator.textView {
+            if textView.viewMode != model.viewMode { textView.viewMode = model.viewMode }
+            // A rendered page isn't being written: no misspellings marked
+            let checks = model.checksSpelling && model.viewMode != .rendered
+            if textView.isContinuousSpellCheckingEnabled != checks { textView.setChecksSpelling(checks) }
         }
         if context.coordinator.loadedToken != model.loadToken {
             context.coordinator.load()
@@ -100,7 +103,7 @@ struct EditorView: NSViewRepresentable {
             loadedToken = model.loadToken
             isLoading = true
             storage.setAttributedString(NSAttributedString(string: model.text, attributes: Styler.baseAttributes))
-            Styler.styleAll(storage)
+            Styler.styleAll(storage, raw: textView.viewMode == .raw)
             styledFences = CodeBlocks.fences(in: model.text)
             isLoading = false
             textView.undoManager?.removeAllActions()
@@ -111,7 +114,7 @@ struct EditorView: NSViewRepresentable {
         func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                          range editedRange: NSRange, changeInLength delta: Int) {
             guard editedMask.contains(.editedCharacters) else { return }
-            Styler.style(textStorage, in: editedRange)
+            Styler.style(textStorage, in: editedRange, raw: textView?.viewMode == .raw)
             editedLocation = editedRange.location
         }
 
@@ -122,11 +125,11 @@ struct EditorView: NSViewRepresentable {
             let fences = CodeBlocks.fences(in: textView.string)
             if fences != styledFences {
                 styledFences = fences
-                Styler.styleAll(storage)
+                Styler.styleAll(storage, raw: textView.viewMode == .raw)
                 textView.needsDisplay = true   // the panels behind the code
             } else if let editedLocation, let block = textView.codeBlock(at: editedLocation) {
                 storage.beginEditing()
-                Styler.style(storage, in: block.range)
+                Styler.style(storage, in: block.range, raw: textView.viewMode == .raw)
                 storage.endEditing()
                 textView.needsDisplay = true
             }
@@ -187,8 +190,61 @@ struct EditorView: NSViewRepresentable {
 final class BujoTextView: NSTextView {
     weak var model: JournalModel?
 
-    /// Hides folded lines; the layout manager only holds it weakly.
+    /// Hides folded lines and hidden markers; the layout manager only holds it weakly.
     let foldingDelegate = FoldingLayoutDelegate()
+
+    /// Raw, Hybrid or Rendered. Only the view changes: the text stays as it is.
+    var viewMode: ViewMode = .hybrid {
+        didSet { if viewMode != oldValue { applyViewMode() } }
+    }
+
+    private func applyViewMode() {
+        foldingDelegate.viewMode = viewMode
+        foldingDelegate.revealed = viewMode == .hybrid ? linesBeingEdited : nil
+        isEditable = viewMode != .rendered
+        if viewMode == .rendered {
+            hideMentionPopup()
+            hideSlashMenu()
+        }
+        if let textStorage { Styler.styleAll(textStorage, raw: viewMode == .raw) }
+        relayOut(NSRange(location: 0, length: (string as NSString).length))
+        needsDisplay = true
+    }
+
+    /// The lines the selection touches, without the last one's line break: where Hybrid shows markers.
+    private var linesBeingEdited: NSRange {
+        let text = string as NSString
+        var lines = text.lineRange(for: selectedRange())
+        if lines.length > 0, text.substring(with: NSRange(location: NSMaxRange(lines) - 1, length: 1)) == "\n" {
+            lines.length -= 1
+        }
+        return lines
+    }
+
+    /// In Hybrid, shows the markers of the lines the caret moved to, and hides those it left.
+    private func updateRevealedLines() {
+        guard viewMode == .hybrid else { return }
+        let lines = linesBeingEdited
+        let old = foldingDelegate.revealed
+        guard lines != old else { return }
+        foldingDelegate.revealed = lines
+        let text = string as NSString
+        let length = text.length
+        // The old lines may have grown since (typing on them): take them whole as they are now
+        var ranges = [lines]
+        if let old, old.location <= length {
+            ranges.append(text.lineRange(for: NSRange(location: old.location, length: min(old.length, length - old.location))))
+        }
+        ranges.forEach(relayOut)
+    }
+
+    /// Makes new glyphs for `range` (hidden or shown markers) and lays it out again.
+    private func relayOut(_ range: NSRange) {
+        guard let layoutManager else { return }
+        let range = NSIntersectionRange(range, NSRange(location: 0, length: (string as NSString).length))
+        layoutManager.invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
+        layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+    }
 
     /// Turns spell checking on or off. Autocorrect goes with it, or it would still "fix" words in
     /// a language it doesn't know; back on, it follows the macOS keyboard setting.
@@ -251,7 +307,7 @@ final class BujoTextView: NSTextView {
     /// Paper, theme or headings changed: recolour, then re-lay out the text (on or off the grid).
     func appearanceSettingsChanged() {
         applyTheme()
-        if let textStorage { Styler.styleAll(textStorage) }
+        if let textStorage { Styler.styleAll(textStorage, raw: viewMode == .raw) }
         needsDisplay = true
     }
 
@@ -380,10 +436,9 @@ final class BujoTextView: NSTextView {
             return insertText("\n" + beforeCaret.prefix { $0 == " " || $0 == "\t" }, replacementRange: selectedRange())
         }
 
-        // With the caret inside the indent/bullet prefix, just open a line above
-        if let bullet = BulletLine.parse(lineText), !bullet.text.isEmpty {
-            let textStart = (bullet.rendered as NSString).length - (bullet.text as NSString).length
-            if caret - line.location < textStart { return super.insertNewline(sender) }
+        // With the caret inside the indent/bullet/number/quote prefix, just open a line above
+        if let textStart = LineEditing.listTextStart(of: lineText), caret - line.location < textStart {
+            return super.insertNewline(sender)
         }
 
         switch LineEditing.continuation(after: lineText) {
@@ -424,6 +479,9 @@ final class BujoTextView: NSTextView {
         }
         super.insertText(insertString, replacementRange: replacementRange)
         updateMentionPopup(opening: true)
+        let typed = (insertString as? String) ?? (insertString as? NSAttributedString)?.string
+        if typed == "/" { dismissedSlash = nil }
+        updateSlashMenu(opening: typed == "/")
     }
 
     // MARK: - Mention suggestions
@@ -488,8 +546,80 @@ final class BujoTextView: NSTextView {
         insertText(Mentions.written(person.name) + (needsSpace ? " " : ""), replacementRange: partial.range)
     }
 
-    /// While the list is open, ↑ ↓ move through it, Return and Tab pick, and Escape closes it.
+    // MARK: - Slash commands
+
+    /// The commands under a typed "/"; made the first time it's needed.
+    private var slashMenu: SlashMenu?
+    /// Where the "/" of a list closed with Escape is, so typing on after it doesn't bring the list back.
+    private var dismissedSlash: Int?
+
+    /// The slash command being typed just before the caret ("/ta|"), and where it is.
+    private var partialSlashCommand: (command: PartialSlashCommand, range: NSRange)? {
+        let caret = selectedRange()
+        guard caret.length == 0, !hasMarkedText() else { return nil }
+        let line = lineRange(at: caret.location)
+        let before = nsString.substring(with: NSRange(location: line.location, length: caret.location - line.location))
+        guard let partial = SlashCommand.partial(beforeCaret: before), codeBlock(at: caret.location) == nil else { return nil }
+        let length = (partial.typed as NSString).length
+        return (partial, NSRange(location: caret.location - length, length: length))
+    }
+
+    /// Shows, refines or hides the commands for the "/" before the caret. Only typing "/" opens the
+    /// list (`opening`); typing on, deleting, moving the caret or scrolling keep an open one in step.
+    private func updateSlashMenu(opening: Bool) {
+        guard opening || slashMenu?.isVisible == true else { return }
+        guard let window, let partial = partialSlashCommand, partial.range.location != dismissedSlash else {
+            return hideSlashMenu()
+        }
+        // Commands that depend on the line (Schedule) look at it without the "/…"
+        let line = lineRange(at: partial.range.location)
+        let typed = NSRange(location: partial.range.location - line.location, length: partial.range.length)
+        let lineText = (nsString.substring(with: line) as NSString).replacingCharacters(in: typed, with: "")
+        let commands = SlashCommand.matching(partial.command.query, on: lineText)
+        guard !commands.isEmpty else { return hideSlashMenu() }
+
+        let menu = slashMenu ?? {
+            let menu = SlashMenu()
+            menu.onPick = { [weak self] command in self?.perform(command) }
+            slashMenu = menu
+            return menu
+        }()
+        // Where the "/" is on screen
+        let caret = firstRect(forCharacterRange: NSRange(location: partial.range.location, length: 0), actualRange: nil)
+        menu.show(commands, caret: caret, in: window)
+    }
+
+    @objc private func hideSlashMenu() {
+        slashMenu?.hide()
+    }
+
+    /// Takes the typed "/…" out of the line and does the command to it, as one undoable change.
+    private func perform(_ command: SlashCommand) {
+        guard let partial = partialSlashCommand else { return hideSlashMenu() }
+        hideSlashMenu()
+        let line = lineRange(at: partial.range.location)
+        let typed = NSRange(location: partial.range.location - line.location, length: partial.range.length)
+        let previousLine = line.location > 0 ? nsString.substring(with: lineRange(at: line.location - 1)) : nil
+        let result = command.apply(to: nsString.substring(with: line), removing: typed, previousLine: previousLine)
+        guard replace(line, with: result.text) else { return }
+        setSelectedRange(NSRange(location: line.location + result.caret, length: result.selectionLength))
+        if command == .schedule { bujoSchedule(nil) }
+    }
+
+    /// While a list is open, ↑ ↓ move through it, Return and Tab pick, and Escape closes it.
     override func doCommand(by selector: Selector) {
+        if let menu = slashMenu, menu.isVisible {
+            switch selector {
+            case #selector(moveUp(_:)): return menu.move(by: -1)
+            case #selector(moveDown(_:)): return menu.move(by: 1)
+            case #selector(insertNewline(_:)), #selector(insertTab(_:)): return menu.pickSelected()
+            case #selector(cancelOperation(_:)):
+                // Closed for good: the "/" and what follows stay as text
+                dismissedSlash = partialSlashCommand?.range.location
+                return hideSlashMenu()
+            default: break
+            }
+        }
         if let popup = mentionPopup, popup.isVisible {
             switch selector {
             case #selector(moveUp(_:)): return popup.move(by: -1)
@@ -506,10 +636,13 @@ final class BujoTextView: NSTextView {
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         if mentionPopup?.isVisible == true { updateMentionPopup(opening: false) }
+        if slashMenu?.isVisible == true { updateSlashMenu(opening: false) }
+        if !stillSelecting { updateRevealedLines() }
     }
 
     override func resignFirstResponder() -> Bool {
         hideMentionPopup()
+        hideSlashMenu()
         return super.resignFirstResponder()
     }
 
@@ -519,9 +652,14 @@ final class BujoTextView: NSTextView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
-        guard let window else { return hideMentionPopup() }
+        guard let window else {
+            hideSlashMenu()
+            return hideMentionPopup()
+        }
 
         center.addObserver(self, selector: #selector(hideMentionPopup),
+                           name: NSWindow.didResignKeyNotification, object: window)
+        center.addObserver(self, selector: #selector(hideSlashMenu),
                            name: NSWindow.didResignKeyNotification, object: window)
         if let clip = enclosingScrollView?.contentView {
             clip.postsBoundsChangedNotifications = true
@@ -532,6 +670,7 @@ final class BujoTextView: NSTextView {
 
     @objc private func textDidScroll() {
         if mentionPopup?.isVisible == true { updateMentionPopup(opening: false) }
+        if slashMenu?.isVisible == true { updateSlashMenu(opening: false) }
     }
 
     /// Pasted Markdown checkboxes (`- [ ] task`, `- [x] done`) arrive as BuJo bullets, except in code.
@@ -548,7 +687,18 @@ final class BujoTextView: NSTextView {
     override func insertTab(_ sender: Any?) {
         let selection = selectedRange()
         let line = nsString.substring(with: lineRange(at: selection.location))
-        if selection.length > 0 || (BulletLine.parse(line) != nil && codeBlock(at: selection.location) == nil) {
+        let inCode = codeBlock(at: selection.location) != nil
+
+        // In a table, Tab goes to the next cell, also from a selected cell (as Tab leaves it)
+        let withinLine = NSMaxRange(selection) <= NSMaxRange(lineRange(at: selection.location))
+        if !inCode, withinLine, let edit = MarkdownBlocks.nextCell(in: string, at: NSMaxRange(selection)) {
+            if edit.text.isEmpty || replace(edit.range, with: edit.text) { setSelectedRange(edit.selection) }
+            return
+        }
+        if !inCode, MarkdownBlocks.numbered(line) != nil {
+            return transformSelectedLines(LineEditing.indentListItem)
+        }
+        if selection.length > 0 || (BulletLine.parse(line) != nil && !inCode) {
             transformSelectedLines(includingCode: true, LineEditing.indent)
         } else {
             insertText("  ", replacementRange: selection)
@@ -565,15 +715,17 @@ final class BujoTextView: NSTextView {
         if selection.length == 0, !hasMarkedText(),
            let edit = PageEditing.backspace(in: string, at: selection.location) {
             if replace(edit.range, with: edit.text) { setSelectedRange(edit.selection) }
-            return
+            return updateSlashMenu(opening: false)
         }
         super.deleteBackward(sender)
         updateMentionPopup(opening: true)
+        updateSlashMenu(opening: false)
     }
 
     /// Clicking a task's bullet toggles it done; ⌥-clicking any bullet folds what's nested under it.
     override func mouseDown(with event: NSEvent) {
         hideMentionPopup()
+        hideSlashMenu()
         let point = convert(event.locationInWindow, from: nil)
         if let action = lineAction(at: point) {
             action()
@@ -598,6 +750,10 @@ final class BujoTextView: NSTextView {
         let toggled = LineEditing.toggleDone(nsString.substring(with: line)) as NSString
         let selection = selectedRange()
         let newSymbol = toggled.substring(with: NSRange(location: index - line.location, length: 1))
+        // A rendered page is read-only, but its tasks can still be ticked
+        let wasEditable = isEditable
+        isEditable = true
+        defer { isEditable = wasEditable }
         if replace(symbol, with: newSymbol) { setSelectedRange(selection) }
     }
 
@@ -709,6 +865,11 @@ final class BujoTextView: NSTextView {
 
     /// Schedules the open tasks on the selected lines to a future day or month.
     @objc func bujoSchedule(_ sender: Any?) {
+        // A rendered page is read-only: the task couldn't be marked as scheduled after it's copied
+        guard isEditable else {
+            NSSound.beep()
+            return
+        }
         var block = nsString.lineRange(for: selectedRange())
         if nsString.substring(with: block).hasSuffix("\n") { block.length -= 1 }
         let codeBlocks = CodeBlocks.find(in: string)

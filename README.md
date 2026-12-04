@@ -58,7 +58,7 @@ Swipe in from the left edge for the sidebar: search, the logs, Waiting, the cale
 people. At the bottom it shows whether the open page has reached iCloud, with buttons to open another
 journal and to change the [look](#look).
 
-Scheduling tasks, folding, name suggestions and creating collections are only on the Mac.
+Scheduling tasks, folding, name suggestions, the / menu and creating collections are only on the Mac.
 
 `scripts/check-ios.sh` checks that the iPhone app compiles.
 
@@ -83,8 +83,51 @@ lists you paste become notes.
 
 ⌥-click a bullet to fold or unfold what's nested under it.
 
-Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
-Markdown `**bold**` (⌘B), `*italic*` (⌘I), `` `code` ``, `[links](…)` and `#tags` are styled.
+### The / menu
+
+Type `/` at the start of a line or after a space, like in Notion, for a list of what you can make
+the line. Keep typing to narrow it down (`/ev`, `/h2`, `/todo`, `/quote`), ↑ ↓ to choose, Return or
+Tab (or a click) to pick, Escape to close it and keep the `/` as text. The command typed is taken out
+of the line; picking a type sets it, so `/task` on a task leaves it a task. A `/` inside a word or a
+path (`and/or`, `12/04`, `https://`) doesn't open it, and neither does one in code.
+
+The list has two groups. With nothing typed, Markdown comes first; while you type, the group with the
+best match does.
+
+- **Markdown:** heading 1–6, numbered list, quote, divider, table, code block, and, put where the `/`
+  was with the caret in between, bold, italic, strikethrough, inline code, link and image
+  (`**|**`, `[|]()`, `![|]()`).
+- **MDBujo:** task (to-do), event, note (bulleted list), waiting, done, migrated, cancelled, priority,
+  inspiration, and Schedule… on an open task.
+
+### Markdown blocks
+
+- **Numbered lists:** `1. First`. Return goes on with `2. `, Return on an empty item ends the list,
+  and Tab nests an item in a list of its own, starting at 1.
+- **Quotes:** `>Quoted text`, with **no space** after the `>`, since `> text` is a migrated task.
+  Markdown reads both spellings as a quote, so other apps show it as one. Quotes are shown with a bar
+  on the left; Return goes on with another `>`, and Return on an empty one ends the quote.
+- **Dividers:** `---` (or `***`, `___`) alone on a line is drawn as a line across the page. Picked
+  from the / menu under a line of text, it gets a blank line above it, so Markdown doesn't read the
+  text as a heading.
+- **Tables:** `| Name | Age |` rows, shown in a monospaced font with the header row in bold. Tab goes
+  to the next cell, then the next row; Tab in the last cell adds a row.
+- **Headings 4–6** look like heading 3.
+- **Images** are written as `![alt](path)` and shown like links; the picture itself isn't shown.
+
+## View modes
+
+The button next to the search field (or **View ▸ View Mode**, and ⌘E to go round them) shows a page
+three ways, like Obsidian. The file is the same in all three; each journal remembers its mode.
+
+- **Hybrid** (the default, Obsidian's Live Preview): styled, with Markdown's markers (`**`, `*`, `~~`,
+  backticks, a heading's `#`, a link's `[`, `](…)`) hidden, except on the lines you're editing.
+- **Rendered** (Reading view): the same with every marker hidden, and read-only; tasks can still be
+  ticked by clicking their square, and links, @mentions and `→ dates` still open.
+- **Raw Markdown:** the text exactly as in the file, with every `•`, `>`, `---` and marker in its
+  place, only coloured.
+
+On the iPhone pages are shown as before (close to Hybrid, with the markers faint instead of hidden).
 
 ## Code blocks
 

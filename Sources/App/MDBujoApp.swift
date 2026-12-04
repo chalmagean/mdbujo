@@ -78,6 +78,21 @@ struct JournalCommands: Commands {
             .disabled(model == nil)
         }
 
+        CommandGroup(before: .toolbar) {
+            Picker("View Mode", selection: Binding(
+                get: { model?.viewMode ?? .hybrid },
+                set: { model?.viewMode = $0 }
+            )) {
+                ForEach(ViewMode.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            .pickerStyle(.inline)
+            .disabled(model == nil)
+            Button("Next View Mode") { model?.cycleViewMode() }
+                .keyboardShortcut("e")
+                .disabled(model == nil)
+            Divider()
+        }
+
         CommandMenu("Go") {
             Group {
                 Button("Today") { model?.goToday() }

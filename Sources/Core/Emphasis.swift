@@ -152,7 +152,7 @@ extension PageEditing {
     /// Where a line's own text starts: after its bullet, heading marker or calendar day.
     private static func contentStart(of line: String) -> Int {
         if let bullet = BulletLine.parse(line) { return line.utf16.count - bullet.text.utf16.count }
-        let prefix = #"^[ \t]*(#{1,6} +|\d{1,2} (Mon|Tue|Wed|Thu|Fri|Sat|Sun)( +|$))?"#
+        let prefix = #"^[ \t]*(#{1,6} +|\d{1,2} (Mon|Tue|Wed|Thu|Fri|Sat|Sun)( +|$)|\d{1,9}[.)] +|>(?! ))?"#
         return line.range(of: prefix, options: .regularExpression).map { line[$0].utf16.count } ?? 0
     }
 }

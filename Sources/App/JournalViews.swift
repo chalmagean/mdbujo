@@ -109,6 +109,20 @@ struct JournalView: View {
         }
         // Without a title to fill the toolbar, the search field would sit right beside the buttons
         ToolbarSpacer(.flexible)
+        ToolbarItem {
+            Menu {
+                Picker("View", selection: $model.viewMode) {
+                    ForEach(ViewMode.allCases) { mode in
+                        Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Label(model.viewMode.title, systemImage: model.viewMode.systemImage)
+            }
+            .help("View: \(model.viewMode.title) (⌘E to switch)")
+        }
     }
 }
 

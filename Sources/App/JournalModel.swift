@@ -50,6 +50,14 @@ final class JournalModel: ObservableObject {
         didSet { WindowSession.session.setChecksSpelling(checksSpelling, for: store.root.standardizedFileURL.path) }
     }
 
+    /// Raw, Hybrid or Rendered; remembered for each journal.
+    @Published var viewMode: ViewMode {
+        didSet { WindowSession.session.setViewMode(viewMode, for: store.root.standardizedFileURL.path) }
+    }
+
+    /// Hybrid → Rendered → Raw → Hybrid (⌘E).
+    func cycleViewMode() { viewMode = viewMode.next }
+
     /// Changes whenever the editor must replace its contents with `text`.
     @Published private(set) var loadToken = UUID()
     /// A line the editor should reveal and select after the next load.
@@ -81,6 +89,7 @@ final class JournalModel: ObservableObject {
         store = JournalStore(root: root)
         name = JournalModel.displayName(for: root)
         checksSpelling = WindowSession.session.checksSpelling(for: root.standardizedFileURL.path)
+        viewMode = WindowSession.session.viewMode(for: root.standardizedFileURL.path)
         today = Day.today()
         page = .daily(Day.today())
 

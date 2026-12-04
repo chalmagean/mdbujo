@@ -9,6 +9,12 @@ extension NSAttributedString.Key {
     static let bujoFolded = NSAttributedString.Key("bujoFolded")
     /// Marks a task's "•", drawn as a square in this colour.
     static let bujoSquare = NSAttributedString.Key("bujoSquare")
+    /// Marks a quote line; a bar is drawn this far (an NSNumber, in points) from the line's left edge.
+    static let bujoQuoteBar = NSAttributedString.Key("bujoQuoteBar")
+    /// Marks a divider's "---", drawn as a line across the page in this colour.
+    static let bujoRule = NSAttributedString.Key("bujoRule")
+    /// Marks Markdown markers ("**", "#", a link's "](…)"…) that Hybrid and Rendered hide.
+    static let bujoMarkup = NSAttributedString.Key("bujoMarkup")
 }
 
 /// Live styling of BuJo Markdown: the text stays plain, attributes make it readable.
@@ -105,8 +111,9 @@ enum Styler {
         NSAttributedString(string: string, attributes: [.font: font]).size().width
     }
 
-    /// Restyles every line touching `range`.
-    static func style(_ storage: NSTextStorage, in range: NSRange) {
+    /// Restyles every line touching `range`. `raw` shows the text as it is in the file: every symbol
+    /// in place, nothing hidden or drawn over, only colours and fonts.
+    static func style(_ storage: NSTextStorage, in range: NSRange, raw: Bool = false) {
         let text = storage.string as NSString
         let lines = text.lineRange(for: range)
         let blocks = CodeBlocks.find(in: storage.string).filter { NSIntersectionRange($0.range, lines).length > 0 }
@@ -119,16 +126,19 @@ enum Styler {
                 } else {
                     // The line break too: it's all a blank line has to set its height
                     storage.setAttributes(baseAttributes, range: fullRange)
-                    styleLine(storage, lineRange: lineRange)
+                    if raw {
+                        storage.addAttribute(.paragraphStyle, value: paragraph(spacingBefore: entrySpacing), range: fullRange)
+                    }
+                    styleLine(storage, lineRange: lineRange, raw: raw)
                 }
             }
         }
         blocks.forEach { colorCode(storage, block: $0, in: lines) }
     }
 
-    static func styleAll(_ storage: NSTextStorage) {
+    static func styleAll(_ storage: NSTextStorage, raw: Bool = false) {
         storage.beginEditing()
-        style(storage, in: NSRange(location: 0, length: storage.length))
+        style(storage, in: NSRange(location: 0, length: storage.length), raw: raw)
         storage.endEditing()
     }
 
@@ -144,22 +154,128 @@ enum Styler {
         foldedRanges.forEach { storage.addAttribute(.bujoFolded, value: true, range: $0) }
     }
 
-    private static func styleLine(_ storage: NSTextStorage, lineRange: NSRange) {
+    private static func styleLine(_ storage: NSTextStorage, lineRange: NSRange, raw: Bool = false) {
         guard lineRange.length > 0 else { return }
         let line = (storage.string as NSString).substring(with: lineRange)
+        defer {
+            for range in Markup.hiddenRanges(in: line) {
+                storage.addAttribute(.bujoMarkup, value: true,
+                                     range: NSRange(location: lineRange.location + range.location, length: range.length))
+            }
+        }
+
+        if raw {
+            // Only headings get their size; everything else keeps its symbols where they are
+            if let level = headingLevel(line) { styleHeading(storage, lineRange: lineRange, line: line, level: level) }
+            styleInline(storage, lineRange: lineRange, line: line)
+            return
+        }
 
         if isUnderCalendarDay(storage, lineRange: lineRange, line: line) {
             styleCalendarContinuation(storage, lineRange: lineRange, line: line)
         } else if let level = headingLevel(line) {
             styleHeading(storage, lineRange: lineRange, line: line, level: level)
+        } else if MarkdownBlocks.isDivider(line) {
+            styleDivider(storage, lineRange: lineRange)
+        } else if let quote = MarkdownBlocks.quote(line) {
+            // ">" alone too: an empty migrated task is written "> ", with its space
+            styleQuote(storage, lineRange: lineRange, indent: quote.indent)
         } else if let bullet = BulletLine.parse(line) {
             styleBullet(storage, lineRange: lineRange, bullet: bullet)
+        } else if let item = MarkdownBlocks.numbered(line) {
+            styleNumbered(storage, lineRange: lineRange, item: item)
+        } else if MarkdownBlocks.isTableRow(line) {
+            styleTableRow(storage, lineRange: lineRange, line: line)
         } else if let match = calendarDay.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) {
             styleCalendarLine(storage, lineRange: lineRange, match: match)
         } else {
             stylePlain(storage, lineRange: lineRange, line: line)
         }
         styleInline(storage, lineRange: lineRange, line: line)
+    }
+
+    /// The line before the one at `lineRange`, without its line break; nil on the first line.
+    private static func previousLine(_ storage: NSTextStorage, before lineRange: NSRange) -> String? {
+        guard lineRange.location > 0 else { return nil }
+        let text = storage.string as NSString
+        let previous = text.lineRange(for: NSRange(location: lineRange.location - 1, length: 0))
+        return text.substring(with: previous).trimmingCharacters(in: .newlines)
+    }
+
+    // MARK: - Markdown blocks
+
+    /// "---" is hidden and a line drawn across the page instead.
+    private static func styleDivider(_ storage: NSTextStorage, lineRange: NSRange) {
+        storage.addAttributes([.foregroundColor: NSColor.clear, .bujoRule: Theme.current.faintText], range: lineRange)
+    }
+
+    /// The ">" is hidden and a bar drawn in the bullet column; the text lines up with bullets' text.
+    private static func styleQuote(_ storage: NSTextStorage, lineRange: NSRange, indent: String) {
+        let text = storage.string as NSString
+        let level = indentWidth(of: indent) / 2
+        let indentLength = indent.utf16.count
+        let textX = bulletTextX(level: level)
+        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+        let marker = NSRange(location: lineRange.location + indentLength, length: 1)
+        storage.addAttributes([.foregroundColor: NSColor.clear, .kern: -width(text.substring(with: marker), bodyFont)],
+                              range: marker)
+        storage.addAttributes([
+            .foregroundColor: Theme.current.secondaryText,
+            .bujoQuoteBar: NSNumber(value: Double(bulletX(level: level) + BulletColumns.symbolWidth / 2 - 1.5)),
+            .paragraphStyle: paragraph(headIndent: textX, firstLineHeadIndent: textX, spacingBefore: entrySpacing),
+        ], range: lineRange)
+        storage.addAttribute(.foregroundColor, value: NSColor.clear, range: marker)
+        let quoted = NSRange(location: NSMaxRange(marker), length: NSMaxRange(lineRange) - NSMaxRange(marker))
+        storage.addAttribute(.font, value: italic(bodyFont), range: quoted)
+        // The line break too, so the lines of a quote make one run, drawn as one bar
+        let lineBreak = NSRange(location: NSMaxRange(lineRange), length: 1)
+        if NSMaxRange(lineBreak) <= storage.length {
+            storage.addAttribute(.bujoQuoteBar, value: NSNumber(value: Double(bulletX(level: level) + BulletColumns.symbolWidth / 2 - 1.5)),
+                                 range: lineBreak)
+        }
+    }
+
+    /// The number sits in the bullet column, the text where bullets' text starts.
+    private static func styleNumbered(_ storage: NSTextStorage, lineRange: NSRange, item: NumberedLine) {
+        let level = indentWidth(of: item.indent) / 2
+        let indentLength = item.indent.utf16.count
+        let x = bulletX(level: level)
+        let textX = bulletTextX(level: level)
+        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+
+        let number = "\(item.number)\(item.delimiter)"
+        let numberRange = NSRange(location: lineRange.location + indentLength, length: number.utf16.count)
+        storage.addAttribute(.foregroundColor, value: Theme.current.secondaryText, range: numberRange)
+        let numberWidth = width(number, bodyFont)
+        let spaceWidth = width(" ", bodyFont)
+        let spaceRange = NSRange(location: NSMaxRange(numberRange), length: 1)
+        if NSMaxRange(spaceRange) <= NSMaxRange(lineRange) {
+            storage.addAttribute(.kern, value: max(0, textX - x - numberWidth - spaceWidth), range: spaceRange)
+        }
+        // A long number pushes its text right; wrapped lines follow the text
+        let headIndent = max(textX, x + numberWidth + spaceWidth)
+        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: headIndent, firstLineHeadIndent: x,
+                                                              spacingBefore: entrySpacing),
+                             range: lineRange)
+    }
+
+    /// Table rows in a monospaced font, so padded columns line up; the header row in bold,
+    /// the separator and the pipes faint.
+    private static func styleTableRow(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
+        let theme = Theme.current
+        let isHeader = previousLine(storage, before: lineRange).map { !MarkdownBlocks.isTableRow($0) } ?? true
+        let font = isHeader ? NSFont.monospacedSystemFont(ofSize: monoFont.pointSize, weight: .semibold) : monoFont
+        stylePlain(storage, lineRange: lineRange, line: line)
+        storage.addAttribute(.font, value: font, range: lineRange)
+        if MarkdownBlocks.isTableSeparator(line) {
+            storage.addAttribute(.foregroundColor, value: theme.faintText, range: lineRange)
+            return
+        }
+        let ns = line as NSString
+        for offset in 0..<ns.length where ns.character(at: offset) == 0x7C {   // "|"
+            storage.addAttribute(.foregroundColor, value: theme.faintText,
+                                 range: NSRange(location: lineRange.location + offset, length: 1))
+        }
     }
 
     // MARK: - Plain text
@@ -525,6 +641,48 @@ enum Styler {
 }
 
 extension NSLayoutManager {
+    /// Draws quotes' bars and dividers' lines.
+    func drawBlockMarks(forGlyphRange glyphs: NSRange, at origin: CGPoint, in context: CGContext?) {
+        guard let textStorage, let context else { return }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        func isFolded(_ range: NSRange) -> Bool {
+            textStorage.attribute(.bujoFolded, at: range.location, effectiveRange: nil) != nil
+        }
+
+        textStorage.enumerateAttribute(.bujoQuoteBar, in: characters) { value, range, _ in
+            guard let x = value as? NSNumber, range.length > 0, !isFolded(range) else { return }
+            let glyphRange = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            var top = CGFloat.infinity, bottom = -CGFloat.infinity, left: CGFloat = 0
+            enumerateLineFragments(forGlyphRange: glyphRange) { row, _, _, _, _ in
+                top = min(top, row.minY)
+                bottom = max(bottom, row.maxY)
+                left = row.minX
+            }
+            guard top < bottom else { return }
+            let bar = CGRect(x: origin.x + left + CGFloat(x.doubleValue), y: origin.y + top, width: 3, height: bottom - top)
+            context.saveGState()
+            context.setFillColor(Theme.current.faintText.cgColor)
+            context.addPath(CGPath(roundedRect: bar, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
+            context.fillPath()
+            context.restoreGState()
+        }
+
+        textStorage.enumerateAttribute(.bujoRule, in: characters) { value, range, _ in
+            guard let color = value as? NSColor, range.length > 0, !isFolded(range) else { return }
+            let glyph = glyphIndexForCharacter(at: range.location)
+            let row = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let y = (origin.y + used.midY).rounded() + 0.5
+            context.saveGState()
+            context.setStrokeColor(color.cgColor)
+            context.setLineWidth(1)
+            context.move(to: CGPoint(x: origin.x + row.minX + Styler.bulletX(level: 0), y: y))
+            context.addLine(to: CGPoint(x: origin.x + row.maxX - Styler.bulletX(level: 0), y: y))
+            context.strokePath()
+            context.restoreGState()
+        }
+    }
+
     /// Draws a square over each task's "•". The file keeps the dot.
     func drawTaskSquares(forGlyphRange glyphs: NSRange, at origin: CGPoint, in context: CGContext?) {
         guard let textStorage, let context else { return }
