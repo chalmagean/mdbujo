@@ -107,6 +107,8 @@ struct JournalView: View {
             Button { model.goToDay(offset: 1) } label: { Label("Next Day", systemImage: "chevron.right") }
                 .help("Next day (⌥⌘→)")
         }
+        // Without a title to fill the toolbar, the search field would sit right beside the buttons
+        ToolbarSpacer(.flexible)
     }
 }
 
