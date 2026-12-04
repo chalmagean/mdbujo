@@ -80,8 +80,10 @@ enum LineEditing {
     }
 
     /// When a space is typed after `typedLine`, the full replacement for the line, if any.
-    /// `.` → •, `-` → –, `o` → ○, `x` → ×, also after a signifier (`* .`).
+    /// `.` → •, `-` → –, `o` → ○, `x` → ×, also after a signifier (`* .`). So do `[ ]` → • and `[x]` → ×.
     static func substitution(forTypedLine typedLine: String) -> String? {
+        if let task = convertingCheckbox(typedLine), BulletLine.parse(task)?.text.isEmpty == true { return task }
+
         let indent = String(typedLine.prefix { $0 == " " || $0 == "\t" })
         var rest = Substring(typedLine.dropFirst(indent.count))
         var signifierPrefix = ""
@@ -96,7 +98,7 @@ enum LineEditing {
     }
 
     /// Turns pasted Markdown into BuJo bullets, keeping indentation: checkbox lines
-    /// (`- [ ] task`, `* [x] done`, `- [-] dropped`) become tasks, plain list items
+    /// (`- [ ] task`, `[x] done`, `- [-] dropped`) become tasks, plain list items
     /// (`- item`, `* item`, `+ item`) become notes. Every other line is left as it is, and so is code.
     static func convertingMarkdownTasks(_ text: String) -> String {
         let lines = text.components(separatedBy: "\n")
@@ -120,9 +122,10 @@ enum LineEditing {
         return line
     }
 
-    private static func convertingCheckbox(_ line: String) -> String? {
+    /// The task a Markdown checkbox stands for, with or without a list marker. A typed "-" is a "–" by then.
+    static func convertingCheckbox(_ line: String) -> String? {
         // Groups: 1 indent, 2 checkbox state, 3 the task text (optional)
-        let pattern = #"^([ \t]*)[-*+] \[([ xX-])\](?: (.*))?$"#
+        let pattern = #"^([ \t]*)(?:[-–*+] )?\[([ xX-])\](?: (.*))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else {
             return nil
