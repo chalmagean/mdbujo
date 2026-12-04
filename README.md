@@ -59,6 +59,8 @@ symbols. `scripts/check-ios.sh` checks that it compiles.
 | Priority    | `* • Important task`          | ⌥⌘1                    | `* . `           |
 | Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `           |
 
+A task's `•` is shown as a square on the page; the file keeps the `•`.
+
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**` (⌘B), `*italic*` (⌘I), `` `code` ``, `[links](…)` and `#tags` are styled.
 
@@ -95,6 +97,7 @@ people it mentions.
   Solarized Dark or Nord. A theme colours the whole window: page, sidebar, calendar and title bar.
 - **Headings:** size and weight for `#`, `##` and `###` (deeper headings follow `###`).
 - **Paper:** plain, dot grid, square grid or ruled lines. With a grid, lines and columns snap to it.
+  The size sets the grid, or the line height on plain paper.
 
 ## Migration
 

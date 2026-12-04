@@ -24,6 +24,14 @@ private final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDelegate 
         return true
     }
 
+    /// TextKit leaves no room above an empty last line, so it would jump down when you start typing on it.
+    override func setExtraLineFragmentRect(_ fragmentRect: CGRect, usedRect: CGRect, textContainer container: NSTextContainer) {
+        let style = Styler.baseAttributes[.paragraphStyle] as? NSParagraphStyle
+        let above = (textStorage?.length ?? 0) > 0 ? style?.paragraphSpacingBefore ?? 0 : 0
+        super.setExtraLineFragmentRect(fragmentRect.offsetBy(dx: 0, dy: above), usedRect: usedRect.offsetBy(dx: 0, dy: above),
+                                       textContainer: container)
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         if let container = textContainers.first {
             GitHubColors.background.setFill()
@@ -32,6 +40,11 @@ private final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDelegate 
             }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        drawTaskSquares(forGlyphRange: glyphsToShow, at: origin, in: UIGraphicsGetCurrentContext())
     }
 }
 
@@ -62,7 +75,7 @@ final class PageTextView: UITextView {
         layoutManager.addTextContainer(container)
 
         let textView = PageTextView(frame: .zero, textContainer: container)
-        textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 40, right: 16)
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 20, bottom: 40, right: 20)
         textView.paper.columnX = textView.textContainerInset.left
         textView.paper.backgroundColor = .clear
         textView.paper.contentMode = .redraw
@@ -107,8 +120,22 @@ final class PageTextView: UITextView {
             let font = index < 0 ? nil : textStorage.attribute(.font, at: index, effectiveRange: nil) as? UIFont
             return caret.insetBy(dx: 0, dy: max(0, caret.height - (font ?? Styler.bodyFont).lineHeight) / 2)
         }
+        let above = roomAbove(caret, at: offset(from: beginningOfDocument, to: position))
+        caret.origin.y += above
+        caret.size.height -= above
         caret.size.height = min(caret.height, max(Styler.bodyFont.lineHeight, caret.height - Styler.lineSpacing))
         return caret
+    }
+
+    /// The gap between an entry's first row and the one before it, if that's the row the caret is on.
+    private func roomAbove(_ caret: CGRect, at index: Int) -> CGFloat {
+        let start = (textStorage.string as NSString).lineRange(for: NSRange(location: index, length: 0)).location
+        // Nothing is above the page's first line
+        guard start > 0, start < textStorage.length,
+              let style = textStorage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle
+        else { return 0 }
+        let firstRow = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: start), effectiveRange: nil)
+        return caret.minY - textContainerInset.top < firstRow.midY ? style.paragraphSpacingBefore : 0
     }
 
     /// The character under `point`, or the nearest one on the same row.
@@ -302,9 +329,11 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
 
         if let hit = PageEditing.bullet(onLineAt: index, in: storage.string), [.task, .done, .waiting].contains(hit.bullet) {
             let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: hit.index, length: 1), actualCharacterRange: nil)
-            // Bullets are small: a finger may land beside one
-            let symbol = layoutManager.boundingRect(forGlyphRange: glyphs, in: container).insetBy(dx: -12, dy: -4)
-            if symbol.contains(point) { return .bullet(hit.index) }
+            // Bullets are small: a finger may land anywhere in the margin beside one, but not on the text
+            let symbol = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+            let row = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+            let area = CGRect(x: symbol.maxX + 12 - 44, y: row.minY, width: 44, height: max(44, row.height))
+            if area.contains(point) { return .bullet(hit.index) }
         }
 
         let character = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
@@ -365,7 +394,8 @@ final class PageEditorController: NSObject, UITextViewDelegate, UIGestureRecogni
             }
         }
         func button(_ symbol: Bullet, _ name: String) -> UIBarButtonItem {
-            let item = UIBarButtonItem(primaryAction: action(String(symbol.symbol)) { LineEditing.setBullet($0, to: symbol) })
+            let title = symbol == .task ? "□" : String(symbol.symbol)
+            let item = UIBarButtonItem(primaryAction: action(title) { LineEditing.setBullet($0, to: symbol) })
             item.accessibilityLabel = name
             return item
         }

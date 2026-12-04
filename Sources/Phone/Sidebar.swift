@@ -15,8 +15,8 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 32) {
+                    VStack(spacing: 16) {
                         searchField
                         logs
                     }
@@ -97,7 +97,7 @@ struct Sidebar: View {
             Label("Search", systemImage: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background(Color(theme.background), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(Rectangle())
         }
@@ -105,7 +105,7 @@ struct Sidebar: View {
     }
 
     private var logs: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             row("Today", icon: "sun.max.fill", tint: theme.event, page: .daily(journal.today), count: journal.index.todayTasks)
             row("Monthly Log", icon: "calendar", tint: theme.priority, page: .monthly(journal.today.yearMonth),
                 count: journal.index.monthTasks)
@@ -117,7 +117,7 @@ struct Sidebar: View {
     private var calendar: some View {
         MonthCalendarView(today: journal.today, selected: openDay, daysWithPages: Set(journal.index.days),
                           daysWithOpenTasks: Set(journal.index.openTasks.keys)) { open(.daily($0)) }
-            .padding(14)
+            .padding(8)
             .background(Color(theme.background), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -134,7 +134,7 @@ struct Sidebar: View {
     @ViewBuilder
     private var people: some View {
         if !journal.index.people.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 heading("People")
                 ForEach(journal.index.people, id: \.self) { person in
                     row(person.name, icon: "person", tint: theme.secondaryText) { show(.search(Mentions.written(person.name))) }
@@ -155,7 +155,7 @@ struct Sidebar: View {
     @ViewBuilder
     private func section(_ title: String, _ pages: [Page], icon: String) -> some View {
         if !pages.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 heading(title)
                 ForEach(pages, id: \.self) { row($0.title, icon: icon, tint: theme.secondaryText, page: $0) }
             }
@@ -188,7 +188,7 @@ struct Sidebar: View {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(minHeight: 44)
+            .frame(minHeight: 48)
             .background(Color(theme.accent).opacity(isOpen ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }

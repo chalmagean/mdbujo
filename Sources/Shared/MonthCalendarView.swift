@@ -1,5 +1,22 @@
 import SwiftUI
 
+/// A pointer can hit small targets; for a finger, the days and buttons take up the gaps between them.
+private enum CalendarMetrics {
+    #if os(macOS)
+    static let daySpacing: CGFloat = 2
+    static let dayInset: CGFloat = 0
+    static let buttonSpacing: CGFloat = 4
+    static let buttonWidth: CGFloat? = nil
+    static let buttonHeight: CGFloat? = nil
+    #else
+    static let daySpacing: CGFloat = 0
+    static let dayInset: CGFloat = 3
+    static let buttonSpacing: CGFloat = 0
+    static let buttonWidth: CGFloat? = 40
+    static let buttonHeight: CGFloat? = 44
+    #endif
+}
+
 /// A month calendar that fills its width: day cells grow with the sidebar.
 /// Shows today, the open day, which days already have a page, and which still have tasks to migrate.
 struct MonthCalendarView: View {
@@ -22,12 +39,12 @@ struct MonthCalendarView: View {
     }
 
     private let firstWeekday = Calendar.current.firstWeekday
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: CalendarMetrics.daySpacing), count: 7)
 
     var body: some View {
         VStack(spacing: 8) {
             header
-            LazyVGrid(columns: columns, spacing: 2) {
+            LazyVGrid(columns: columns, spacing: CalendarMetrics.daySpacing) {
                 ForEach(weekdayLabels, id: \.self) { label in
                     Text(label)
                         .font(.caption2.weight(.semibold))
@@ -56,21 +73,34 @@ struct MonthCalendarView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: CalendarMetrics.buttonSpacing) {
             Text(month.title)
                 .font(.headline)
-            Spacer()
-            Button { month = month.adding(months: -1) } label: { Image(systemName: "chevron.left") }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            Button { month = month.adding(months: -1) } label: { arrow("chevron.left") }
                 .help("Previous month")
-            Button("Today") {
+            Button {
                 month = today.yearMonth
                 onSelect(today)
+            } label: {
+                Text("Today")
+                    .fixedSize()
+                    .frame(height: CalendarMetrics.buttonHeight)
+                    .contentShape(Rectangle())
             }
             .help("Go to today")
-            Button { month = month.adding(months: 1) } label: { Image(systemName: "chevron.right") }
+            Button { month = month.adding(months: 1) } label: { arrow("chevron.right") }
                 .help("Next month")
         }
         .buttonStyle(.borderless)
+    }
+
+    private func arrow(_ icon: String) -> some View {
+        Image(systemName: icon)
+            .frame(width: CalendarMetrics.buttonWidth, height: CalendarMetrics.buttonHeight)
+            .contentShape(Rectangle())
     }
 
     /// "Mo Tu We…" starting on the user's first day of the week.
@@ -98,7 +128,7 @@ private struct DayCell: View {
         let accent = Color(theme.accent)
         let onAccent = Color(theme.onAccent)
         GeometryReader { geometry in
-            let size = min(geometry.size.width, geometry.size.height)
+            let size = max(0, min(geometry.size.width, geometry.size.height) - CalendarMetrics.dayInset * 2)
             ZStack {
                 // Open day: filled; hover: faint
                 Circle()
