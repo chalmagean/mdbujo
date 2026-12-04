@@ -1,12 +1,15 @@
 # MDBujo
 
-A native macOS bullet journal that stores everything as plain Markdown files.
+A native bullet journal for Mac and iPhone that stores everything as plain Markdown files.
 
-It's also folder based so you can easily keep multiple separate journals.
+It's also folder based so you can easily keep multiple separate journals, and share them between
+your devices through iCloud Drive.
 
-![MDBujo showing a day's log with tasks, events and notes](docs/screenshot.png)
+![The same day's log, with tasks, events and notes, in MDBujo on a Mac and an iPhone](docs/mockup.png)
 
 ## Build & run
+
+For a Mac with Apple silicon and macOS 26 (for the iPhone app, see [iPhone](#iphone)):
 
 ```sh
 scripts/test.sh        # core logic tests
@@ -39,28 +42,41 @@ iCloud hasn't downloaded yet can't be edited until it has.
 
 ## iPhone
 
-Put `DEVELOPMENT_TEAM = your team ID` in a file called `Signing.local.xcconfig` (git ignores it), then open
-`MDBujo.xcodeproj` in Xcode and run it on your iPhone. Then pick the journal's folder in iCloud Drive. Pages are edited in
-place like on the Mac: tap a task's bullet to tick it off, and use the bar above the keyboard for other
-symbols. `scripts/check-ios.sh` checks that it compiles.
+The iPhone app needs iOS 26, and Xcode to install it:
+
+1. Put `DEVELOPMENT_TEAM = your team ID` in a file called `Signing.local.xcconfig` (git ignores it).
+2. Open `MDBujo.xcodeproj` in Xcode and run it on your iPhone.
+3. Pick the journal's folder in iCloud Drive.
+
+Pages are edited in place like on the Mac. Tap a task's square to tick it off, and use the bar above
+the keyboard for the other symbols and to indent.
+
+Swipe in from the left edge for the sidebar: search, the logs, Waiting, the calendar, collections and
+people. At the bottom it shows whether the open page has reached iCloud, with buttons to open another
+journal and to change the [look](#look).
+
+Scheduling tasks, folding, name suggestions and creating collections are only on the Mac.
+
+`scripts/check-ios.sh` checks that the iPhone app compiles.
 
 ## Symbols
 
-| Type        | Write                         | Shortcut               | Type `x ` to get |
-| ----------- | ----------------------------- | ---------------------- | ---------------- |
-| Task        | `• Call the accountant`       | ⌘1                     | `. `             |
-| Done        | `× Call the accountant`       | ⌘D or click the square | `x `             |
-| Migrated    | `> Call the accountant`       | ⌘> (⇧⌘.)               | `> ` (as is)     |
-| Scheduled   | `< Renew domain → 2027-01-15` | ⌘⇧S                    | `< ` (as is)     |
-| Cancelled   | `• ~~Old idea~~`              | ⌘⇧X                    |                  |
-| Event       | `○ 14:00 Dentist`             | ⌘2                     | `o `             |
-| Note        | `– Meeting moved to Friday`   | ⌘3                     | `- `             |
-| Waiting     | `~ Contract back from @Mike`  | ⌘4                     | `~ ` (as is)     |
-| Priority    | `* • Important task`          | ⌥⌘1                    | `* . `           |
-| Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `           |
+| Type        | In the file                   | Shortcut               | Or type      |
+| ----------- | ----------------------------- | ---------------------- | ------------ |
+| Task        | `• Call the accountant`       | ⌘1                     | `. `         |
+| Done        | `× Call the accountant`       | ⌘D or click the square | `x `         |
+| Migrated    | `> Call the accountant`       | ⌘> (⇧⌘.)               | `> `         |
+| Scheduled   | `< Renew domain → 2027-01-15` | ⌘⇧S                    | `< `         |
+| Cancelled   | `• ~~Old idea~~`              | ⌘⇧X                    |              |
+| Event       | `○ 14:00 Dentist`             | ⌘2                     | `o `         |
+| Note        | `– Meeting moved to Friday`   | ⌘3                     | `- `         |
+| Waiting     | `~ Contract back from @Mike`  | ⌘4                     | `~ `         |
+| Priority    | `* • Important task`          | ⌥⌘1                    | `* . `       |
+| Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `       |
 
 A task's `•` is shown as a square on the page; the file keeps the `•`.
-Markdown checkboxes work too: type or paste `[ ]` for a task, or `[x]` for a done one.
+Markdown checkboxes work too: type or paste `[ ]` for a task, or `[x]` for a done one. Other Markdown
+lists you paste become notes.
 
 ⌥-click a bullet to fold or unfold what's nested under it.
 
@@ -81,9 +97,10 @@ TOML, HTML, CSS, Dockerfile, Makefile and diff are recognised, by name or the us
 Write `@Mike` to mention someone. A name is one word, optionally followed by an initial with a
 dot to tell two people apart: `@John D.` (in `@Ana You need to go`, the name is Ana). Case doesn't
 matter. After `@`, the names you've used before are listed under the caret: ↑ ↓ to choose, Return
-or Tab (or a click) to pick, Escape to close. Everyone mentioned is listed under **People** in the sidebar, with the number of pages
-they're on. Click a name there, or an `@mention` on the page, or search `@Mike` or `@John D.`, to
-see every line that mentions them, grouped by page.
+or Tab (or a click) to pick, Escape to close.
+
+Everyone mentioned is listed under **People** in the sidebar. Click a name there, or an `@mention` on
+the page, or search `@Mike` or `@John D.`, to see every line that mentions them, grouped by page.
 
 ## Waiting
 
@@ -94,13 +111,16 @@ people it mentions.
 
 ## Look
 
-**Settings** (⌘,) has three tabs:
+On the Mac, **Settings** (⌘,) has three tabs:
 
 - **Theme:** System (follows macOS light/dark), Paper, Linen, Graphite, Midnight, Solarized Light,
   Solarized Dark or Nord. A theme colours the whole window: page, sidebar, calendar and title bar.
 - **Headings:** size and weight for `#`, `##` and `###` (deeper headings follow `###`).
 - **Paper:** plain, dot grid, square grid or ruled lines. With a grid, lines and columns snap to it.
   The size sets the grid, or the line height on plain paper.
+
+The iPhone has the same choices, plus text size and line spacing, under the text size button at the
+bottom of the sidebar. Each device keeps its own look.
 
 ## Migration
 
@@ -114,15 +134,16 @@ people it mentions.
 
 ## Navigation
 
-| Go to                   | Shortcut                    |
-| ----------------------- | --------------------------- |
-| Today                   | ⌘T                          |
-| Previous / next day     | ⌥⌘← / ⌥⌘→                   |
-| Monthly log             | ⇧⌘M                         |
-| Future log              | ⇧⌘L                         |
-| New collection          | ⇧⌘N                         |
-| Any day                 | the calendar in the sidebar |
-| Anything in the journal | the sidebar search          |
+| Go to                      | Shortcut                     |
+| -------------------------- | ---------------------------- |
+| Today                      | ⌘T                           |
+| Previous / next day        | ⌥⌘← / ⌥⌘→                    |
+| Monthly log                | ⇧⌘M                          |
+| Future log                 | ⇧⌘L                          |
+| New collection             | ⇧⌘N                          |
+| Any day                    | the calendar in the sidebar  |
+| Anything in the journal    | the search field at the top  |
+| The open page's file       | ⇧⌘R (shows it in Finder)     |
 
 **Quick capture:** ⌃⌥B from any app adds an entry to today's page. It goes to the journal window you
 used last; pick another from the journal menu under the field, or with ⌘1–⌘9. Start the entry
