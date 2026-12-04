@@ -36,9 +36,8 @@ enum PageEditing {
             let before = string.substring(with: NSRange(location: line.location, length: caret - line.location))
             return Edit(here, "\n" + before.prefix { $0 == " " || $0 == "\t" })
         }
-        // With the caret before the bullet's text, just open a line above
-        if let bullet = BulletLine.parse(lineText), !bullet.text.isEmpty,
-           caret - line.location < line.length - bullet.text.utf16.count { return nil }
+        // With the caret before the text of a bullet, numbered item or quote, just open a line above
+        if let textStart = LineEditing.listTextStart(of: lineText), caret - line.location < textStart { return nil }
 
         switch LineEditing.continuation(after: lineText) {
         case .endList: return Edit(line, indent)

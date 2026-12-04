@@ -45,6 +45,7 @@ private final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDelegate 
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
         drawTaskSquares(forGlyphRange: glyphsToShow, at: origin, in: UIGraphicsGetCurrentContext())
+        drawBlockMarks(forGlyphRange: glyphsToShow, at: origin, in: UIGraphicsGetCurrentContext())
     }
 }
 

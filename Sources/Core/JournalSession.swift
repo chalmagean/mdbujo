@@ -9,6 +9,7 @@ final class JournalSession {
     private let openKey = "openJournals"
     private let framesKey = "journalWindowFrames"
     private let uncheckedSpellingKey = "journalsWithoutSpellChecking"
+    private let viewModesKey = "journalViewModes"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -45,6 +46,17 @@ final class JournalSession {
     /// Whether to check spelling in a journal: yes, unless it was turned off there.
     func checksSpelling(for path: String) -> Bool {
         !(defaults.stringArray(forKey: uncheckedSpellingKey) ?? []).contains(path)
+    }
+
+    /// How a journal's pages are shown: Hybrid unless another mode was picked there.
+    func viewMode(for path: String) -> ViewMode {
+        (defaults.dictionary(forKey: viewModesKey)?[path] as? String).flatMap(ViewMode.init(rawValue:)) ?? .hybrid
+    }
+
+    func setViewMode(_ mode: ViewMode, for path: String) {
+        var modes = defaults.dictionary(forKey: viewModesKey) ?? [:]
+        modes[path] = mode.rawValue
+        defaults.set(modes, forKey: viewModesKey)
     }
 
     func setChecksSpelling(_ checks: Bool, for path: String) {

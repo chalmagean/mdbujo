@@ -71,6 +71,15 @@ enum LineEditing {
         // More entries for the same calendar day go on indented lines beneath it
         if isCalendarLine(line) { return .prefix("  ") }
 
+        // Numbered lists count on; quotes go on with another ">"
+        if let item = MarkdownBlocks.numbered(line) {
+            if item.text.isEmpty { return .endList }
+            return .prefix("\(item.indent)\(item.number + 1)\(item.delimiter) ")
+        }
+        if BulletLine.parse(line) == nil, let quote = MarkdownBlocks.quote(line) {
+            return quote.text.isEmpty ? .endList : .prefix(quote.indent + ">")
+        }
+
         guard let parsed = BulletLine.parse(line) else {
             return .prefix(String(line.prefix { $0 == " " || $0 == "\t" }))
         }
@@ -144,6 +153,30 @@ enum LineEditing {
     }
 
     static func indent(_ line: String) -> String { "  " + line }
+
+    /// Where the text of a bullet, numbered item or quote starts (UTF-16), when it has text.
+    /// Return with the caret before that point just opens a line above, without a new prefix.
+    static func listTextStart(of line: String) -> Int? {
+        let text: String
+        if let bullet = BulletLine.parse(line), !(bullet.bullet == .migrated && line.hasSuffix(">")) {
+            text = bullet.text
+        } else if let item = MarkdownBlocks.numbered(line) {
+            text = item.text
+        } else if let quote = MarkdownBlocks.quote(line) {
+            text = quote.text
+        } else {
+            return nil
+        }
+        return text.isEmpty ? nil : line.utf16.count - text.utf16.count
+    }
+
+    /// Indents a line; a numbered item nested this way starts its own list, at 1.
+    static func indentListItem(_ line: String) -> String {
+        guard var item = MarkdownBlocks.numbered(line) else { return indent(line) }
+        item.indent = "  " + item.indent
+        item.number = 1
+        return item.rendered
+    }
 
     static func outdent(_ line: String) -> String {
         if line.hasPrefix("\t") { return String(line.dropFirst()) }

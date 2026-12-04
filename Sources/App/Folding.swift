@@ -12,6 +12,7 @@ final class FoldingLayoutManager: NSLayoutManager {
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
         drawTaskSquares(forGlyphRange: glyphsToShow, at: origin, in: NSGraphicsContext.current?.cgContext)
+        drawBlockMarks(forGlyphRange: glyphsToShow, at: origin, in: NSGraphicsContext.current?.cgContext)
     }
 
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
@@ -37,7 +38,7 @@ final class FoldingLayoutDelegate:NSObject, NSLayoutManagerDelegate {
                        forGlyphRange glyphRange: NSRange) -> Int {
         guard let storage = layoutManager.textStorage else { return 0 }
         var properties: [NSLayoutManager.GlyphProperty]?
-        for i in 0..<glyphRange.length where isFolded(storage, charIndexes[i]) {
+        for i in 0..<glyphRange.length where isFolded(storage, charIndexes[i]) || hidesMarkup(storage, charIndexes[i]) {
             if properties == nil { properties = Array(UnsafeBufferPointer(start: props, count: glyphRange.length)) }
             properties![i] = .null
         }
@@ -65,6 +66,19 @@ final class FoldingLayoutDelegate:NSObject, NSLayoutManagerDelegate {
         guard let baseline = layoutManager.paperBaseline(lineHeight: lineFragmentRect.pointee.height, glyphRange: glyphRange)
         else { return false }
         baselineOffset.pointee = baseline
+        return true
+    }
+
+    /// How the page is shown; Raw hides no markers.
+    var viewMode: ViewMode = .hybrid
+    /// In Hybrid, the lines being edited, whose markers show.
+    var revealed: NSRange?
+
+    /// A Markdown marker ("**", "#"…) hidden in Hybrid (off the lines being edited) and Rendered.
+    private func hidesMarkup(_ storage: NSTextStorage, _ index: Int) -> Bool {
+        guard viewMode != .raw, index < storage.length,
+              storage.attribute(.bujoMarkup, at: index, effectiveRange: nil) != nil else { return false }
+        if viewMode == .hybrid, let revealed, NSLocationInRange(index, revealed) { return false }
         return true
     }
 

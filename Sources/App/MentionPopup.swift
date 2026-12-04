@@ -85,7 +85,7 @@ final class MentionPopup {
 }
 
 /// Takes the first click, so a name can be clicked without the panel being made key first.
-private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
