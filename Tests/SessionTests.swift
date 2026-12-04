@@ -39,4 +39,19 @@ let sessionTests: [TestCase] = [
         expectEqual(session.frame(for: "/journals/acme"), frame)
         expectEqual(session.frame(for: "/journals/other"), nil)
     },
+    TestCase(name: "spelling is checked unless turned off for that journal") {
+        let session = makeSession()
+        expectEqual(session.checksSpelling(for: "/journals/acme"), true)
+        session.setChecksSpelling(false, for: "/journals/acme")
+        expectEqual(session.checksSpelling(for: "/journals/acme"), false)
+        expectEqual(session.checksSpelling(for: "/journals/other"), true)
+    },
+    TestCase(name: "spell checking can be turned back on for a journal") {
+        let session = makeSession()
+        session.setChecksSpelling(false, for: "/journals/acme")
+        session.setChecksSpelling(false, for: "/journals/other")
+        session.setChecksSpelling(true, for: "/journals/acme")
+        expectEqual(session.checksSpelling(for: "/journals/acme"), true)
+        expectEqual(session.checksSpelling(for: "/journals/other"), false)
+    },
 ]

@@ -45,6 +45,10 @@ final class JournalModel: ObservableObject {
     @Published var pendingSchedule: PendingSchedule?
     @Published var isCreatingCollection = false
     @Published var errorMessage: String?
+    /// Whether the editor checks (and corrects) spelling; remembered for each journal.
+    @Published var checksSpelling: Bool {
+        didSet { WindowSession.session.setChecksSpelling(checksSpelling, for: store.root.standardizedFileURL.path) }
+    }
 
     /// Changes whenever the editor must replace its contents with `text`.
     @Published private(set) var loadToken = UUID()
@@ -76,6 +80,7 @@ final class JournalModel: ObservableObject {
     init(root: URL) {
         store = JournalStore(root: root)
         name = JournalModel.displayName(for: root)
+        checksSpelling = WindowSession.session.checksSpelling(for: root.standardizedFileURL.path)
         today = Day.today()
         page = .daily(Day.today())
 

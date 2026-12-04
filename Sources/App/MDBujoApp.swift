@@ -70,6 +70,14 @@ struct JournalCommands: Commands {
                 .disabled(model == nil)
         }
 
+        CommandGroup(after: .textEditing) {
+            Toggle("Check Spelling While Typing", isOn: Binding(
+                get: { model?.checksSpelling ?? false },
+                set: { model?.checksSpelling = $0 }
+            ))
+            .disabled(model == nil)
+        }
+
         CommandMenu("Go") {
             Group {
                 Button("Today") { model?.goToday() }
