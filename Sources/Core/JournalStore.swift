@@ -454,13 +454,15 @@ final class JournalStore {
     }
 
     /// Appends a quickly captured entry to today's page. Plain text becomes a task;
-    /// typed shortcuts (`- note`, `o event`, `x done`) become their BuJo symbols.
+    /// typed shortcuts (`- note`, `o event`, `x done`, `[ ] task`) become their BuJo symbols.
     func quickCapture(_ entry: String, today: Day) throws {
         let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
         let line: String
-        if let parsed = BulletLine.parse(trimmed) {
+        if let task = LineEditing.convertingCheckbox(trimmed) {
+            line = task
+        } else if let parsed = BulletLine.parse(trimmed) {
             line = parsed.rendered
         } else if let space = trimmed.firstIndex(of: " "),
                   let prefix = LineEditing.substitution(forTypedLine: String(trimmed[..<space])) {

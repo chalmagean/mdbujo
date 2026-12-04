@@ -49,7 +49,7 @@ symbols. `scripts/check-ios.sh` checks that it compiles.
 | Type        | Write                         | Shortcut               | Type `x ` to get |
 | ----------- | ----------------------------- | ---------------------- | ---------------- |
 | Task        | `• Call the accountant`       | ⌘1                     | `. `             |
-| Done        | `× Call the accountant`       | ⌘D or ⌥-click the bullet | `x `             |
+| Done        | `× Call the accountant`       | ⌘D or click the square | `x `             |
 | Migrated    | `> Call the accountant`       | ⌘> (⇧⌘.)               | `> ` (as is)     |
 | Scheduled   | `< Renew domain → 2027-01-15` | ⌘⇧S                    | `< ` (as is)     |
 | Cancelled   | `• ~~Old idea~~`              | ⌘⇧X                    |                  |
@@ -60,6 +60,9 @@ symbols. `scripts/check-ios.sh` checks that it compiles.
 | Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `           |
 
 A task's `•` is shown as a square on the page; the file keeps the `•`.
+Markdown checkboxes work too: type or paste `[ ]` for a task, or `[x]` for a done one.
+
+⌥-click a bullet to fold or unfold what's nested under it.
 
 Return continues the list and Return on an empty bullet ends it. Tab and ⇧Tab (or ⌘] and ⌘[) indent.
 Markdown `**bold**` (⌘B), `*italic*` (⌘I), `` `code` ``, `[links](…)` and `#tags` are styled.
@@ -86,7 +89,7 @@ see every line that mentions them, grouped by page.
 
 Mark a task `~` when it's in someone else's hands: `~ Contract back from @Mike`. Waiting entries
 don't count towards the red "to migrate" pills, but they do move to a new month like open tasks.
-⌘D or ⌥-click marks one done. **Waiting** in the sidebar lists every open one, grouped by the
+⌘D or clicking the `~` marks one done. **Waiting** in the sidebar lists every open one, grouped by the
 people it mentions.
 
 ## Look

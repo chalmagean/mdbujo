@@ -110,6 +110,12 @@ let storeTests: [TestCase] = [
         expectEqual(store.read(.daily(dec2)),
                     "# Wednesday, 2 December 2026\n\n• Buy milk\n– a note\n○ 18:00 Gym\n")
     },
+    TestCase(name: "quick capture takes Markdown checkboxes as tasks") {
+        let store = JournalStore(root: makeTempDir())
+        try store.quickCapture("[ ] Call", today: dec2)
+        try store.quickCapture("- [x] Sent", today: dec2)
+        expectEqual(store.read(.daily(dec2)), "# Wednesday, 2 December 2026\n\n• Call\n× Sent\n")
+    },
     TestCase(name: "every kind of page has something to start with") {
         let today = Day(year: 2026, month: 12, day: 2)
         expectEqual(Templates.page(.daily(today), today: today), Templates.daily(today))

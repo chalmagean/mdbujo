@@ -46,7 +46,7 @@ enum PageEditing {
         }
     }
 
-    /// Space: turns ".", "-", "o" or "x" at the start of a line into a bullet.
+    /// Space: turns ".", "-", "o", "x" or a "[ ]" at the start of a line into a bullet.
     static func space(in text: String, at caret: Int) -> Edit? {
         let string = text as NSString
         let start = lineRange(at: caret, in: string).location

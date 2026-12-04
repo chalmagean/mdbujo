@@ -63,6 +63,20 @@ let lineEditingTests: [TestCase] = [
         expectEqual(LineEditing.substitution(forTypedLine: "* ."), "* • ")
         expect(LineEditing.substitution(forTypedLine: "hello") == nil)
     },
+    TestCase(name: "substitution turns a typed Markdown checkbox into a task") {
+        expectEqual(LineEditing.substitution(forTypedLine: "[ ]"), "• ")
+        expectEqual(LineEditing.substitution(forTypedLine: "  [x]"), "  × ")
+        // "- " has already become a note by the time the checkbox is typed
+        expectEqual(LineEditing.substitution(forTypedLine: "  – [ ]"), "  • ")
+        expectEqual(LineEditing.substitution(forTypedLine: "* [ ]"), "• ")
+        expect(LineEditing.substitution(forTypedLine: "[") == nil)
+        expect(LineEditing.substitution(forTypedLine: "[-]") == nil)
+        expect(LineEditing.substitution(forTypedLine: "– Text [ ]") == nil)
+        expect(LineEditing.substitution(forTypedLine: "– [ ] Text") == nil)
+    },
+    TestCase(name: "converts pasted checkboxes without a list marker") {
+        expectEqual(LineEditing.convertingMarkdownTasks("[ ] Call\n  [x] Sent\n[x](https://a.b)"), "• Call\n  × Sent\n[x](https://a.b)")
+    },
     TestCase(name: "converts pasted Markdown checkboxes and list items to BuJo bullets") {
         let pasted = """
         - [ ] foo bar baz.

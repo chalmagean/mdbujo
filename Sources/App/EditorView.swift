@@ -390,7 +390,7 @@ final class BujoTextView: NSTextView {
     }
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
-        // Typing a space after ".", "-", "o" or "x" at the start of a line makes it a bullet
+        // Typing a space after ".", "-", "o", "x" or "[ ]" at the start of a line makes it a bullet
         if let typed = insertString as? String, typed == " ", !hasMarkedText(), selectedRange().length == 0,
            codeBlock(at: selectedRange().location) == nil {
             let caret = selectedRange().location
@@ -553,7 +553,7 @@ final class BujoTextView: NSTextView {
         updateMentionPopup(opening: true)
     }
 
-    /// Clicking a bullet folds what's nested under it; ⌥-clicking a task's bullet toggles it done.
+    /// Clicking a task's bullet toggles it done; ⌥-clicking any bullet folds what's nested under it.
     override func mouseDown(with event: NSEvent) {
         hideMentionPopup()
         let point = convert(event.locationInWindow, from: nil)
@@ -561,18 +561,26 @@ final class BujoTextView: NSTextView {
             action()
             return
         }
-        if event.clickCount == 1, let hit = bulletHit(at: point) {
-            if !event.modifierFlags.contains(.option) {
+        if let hit = bulletHit(at: point) {
+            if event.modifierFlags.contains(.option) {
                 if toggleFold(lineRange: hit.line) { return }
             } else if hit.bullet.togglesDone {
-                let caret = selectedRange()
-                setSelectedRange(NSRange(location: hit.index, length: 0))
-                transformSelectedLines(LineEditing.toggleDone)
-                setSelectedRange(caret)
+                toggleDone(bulletAt: hit.index, line: hit.line)
                 return
             }
+            // A double-click would select the symbol
+            if event.clickCount > 1 { return }
         }
         super.mouseDown(with: event)
+    }
+
+    /// Replaces only the symbol: an edit reaching the end of the line would unfold what's nested under it.
+    private func toggleDone(bulletAt index: Int, line: NSRange) {
+        let symbol = NSRange(location: index, length: 1)
+        let toggled = LineEditing.toggleDone(nsString.substring(with: line)) as NSString
+        let selection = selectedRange()
+        let newSymbol = toggled.substring(with: NSRange(location: index - line.location, length: 1))
+        if replace(symbol, with: newSymbol) { setSelectedRange(selection) }
     }
 
     /// AppKit's arrow movement gets lost in folded (glyph-less) text: step over folds ourselves.
@@ -608,7 +616,7 @@ final class BujoTextView: NSTextView {
 
     // MARK: - Cursor over bullets
 
-    /// Bullets are clickable (fold) and ⌥-clickable (done): show a pointing hand over them
+    /// Bullets are clickable (done) and ⌥-clickable (fold): show a pointing hand over them
     /// instead of the I-beam, or the column-selection crosshair while ⌥ is held.
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
@@ -625,8 +633,8 @@ final class BujoTextView: NSTextView {
         updateBulletCursor()
     }
 
-    /// The hand shows only where a click does something: a bullet with lines nested under it
-    /// (fold), or with ⌥ held, a task's bullet (done).
+    /// The hand shows only where a click does something: a task's bullet (done), or with ⌥ held,
+    /// a bullet with lines nested under it (fold).
     private func updateBulletCursor() {
         guard let window else { return }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
@@ -634,8 +642,8 @@ final class BujoTextView: NSTextView {
         if lineAction(at: point) != nil { return NSCursor.pointingHand.set() }
         guard let hit = bulletHit(at: point) else { return }
         let clickable = NSEvent.modifierFlags.contains(.option)
-            ? hit.bullet.togglesDone
-            : canFold(lineRange: hit.line)
+            ? canFold(lineRange: hit.line)
+            : hit.bullet.togglesDone
         if clickable { NSCursor.pointingHand.set() }
     }
 
@@ -711,6 +719,6 @@ final class BujoTextView: NSTextView {
 }
 
 private extension Bullet {
-    /// Whether ⌥-clicking the bullet toggles it done: only tasks and waiting entries can be done.
+    /// Whether clicking the bullet toggles it done: only tasks and waiting entries can be done.
     var togglesDone: Bool { self == .task || self == .done || self == .waiting }
 }

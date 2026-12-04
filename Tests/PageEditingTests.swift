@@ -35,6 +35,7 @@ let pageEditingTests: [TestCase] = [
     },
     TestCase(name: "a space turns a typed symbol into a bullet, except in code") {
         expectEqual(space("A\n-|"), "A\n– |")
+        expectEqual(space("A\n– [ ]|"), "A\n• |")
         expectEqual(space("word|"), nil)
         expectEqual(space("```\n-|\n```"), nil)
     },
