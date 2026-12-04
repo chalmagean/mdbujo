@@ -7,6 +7,8 @@ import UIKit
 extension NSAttributedString.Key {
     /// Marks text hidden by a fold.
     static let bujoFolded = NSAttributedString.Key("bujoFolded")
+    /// Marks a task's "•", drawn as a square in this colour.
+    static let bujoSquare = NSAttributedString.Key("bujoSquare")
 }
 
 /// Live styling of BuJo Markdown: the text stays plain, attributes make it readable.
@@ -23,6 +25,16 @@ enum Styler {
 
     /// The gap below each line, when the paper has no grid to set it.
     static var lineSpacing: CGFloat { LineSpacing.current * scale }
+
+    /// The extra gap above each entry or line of text. On the iPhone it makes a one-line entry 44 pt tall, enough for a finger,
+    /// while the lines of a longer entry stay close together.
+    private static var entrySpacing: CGFloat {
+        #if os(macOS)
+        return 0
+        #else
+        return 12 * scale
+        #endif
+    }
 
     /// The fonts for the chosen text size, made again only when it changes.
     private static var fonts: Fonts {
@@ -155,7 +167,7 @@ enum Styler {
     /// Plain text lines up with the text of bullets at the same level.
     private static func plainParagraph(level: Int) -> NSParagraphStyle {
         let x = bulletTextX(level: level)
-        return paragraph(headIndent: x, firstLineHeadIndent: x)
+        return paragraph(headIndent: x, firstLineHeadIndent: x, spacingBefore: entrySpacing)
     }
 
     private static func stylePlain(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
@@ -266,6 +278,9 @@ enum Styler {
             // The ○ glyph is large; a smaller one, raised to sit on the text's midline
             storage.addAttribute(.baselineOffset, value: 2, range: symbolRange)
         }
+        if bullet.bullet == .task {
+            storage.addAttributes([.foregroundColor: NSColor.clear, .bujoSquare: Theme.current.faintText], range: symbolRange)
+        }
         let spaceRange = NSRange(location: cursor + 1, length: 1)
         if NSMaxRange(spaceRange) <= lineEnd {
             storage.addAttributes([.font: bodyFont, .kern: textX - symbolStart - symbolWidth - spaceWidth],
@@ -284,7 +299,8 @@ enum Styler {
         }
 
         // Wrapped lines align with the text column
-        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: textX, firstLineHeadIndent: lineStart),
+        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: textX, firstLineHeadIndent: lineStart,
+                                                              spacingBefore: entrySpacing),
                              range: lineRange)
     }
 
@@ -504,6 +520,34 @@ enum Styler {
             if let url = components.url {
                 storage.addAttribute(.link, value: url, range: range)
             }
+        }
+    }
+}
+
+extension NSLayoutManager {
+    /// Draws a square over each task's "•". The file keeps the dot.
+    func drawTaskSquares(forGlyphRange glyphs: NSRange, at origin: CGPoint, in context: CGContext?) {
+        guard let textStorage, let context else { return }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        textStorage.enumerateAttribute(.bujoSquare, in: characters) { value, range, _ in
+            guard let color = value as? NSColor,
+                  textStorage.attribute(.bujoFolded, at: range.location, effectiveRange: nil) == nil,
+                  let font = textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
+            let glyph = glyphIndexForCharacter(at: range.location)
+            let row = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let dot = location(forGlyphAt: glyph)
+
+            // Centred where the dot was, halfway up the capital letters
+            let size = (font.pointSize * 0.7).rounded()
+            let x = origin.x + row.minX + dot.x + Styler.width("•", font) / 2
+            let y = origin.y + row.minY + dot.y - font.capHeight / 2
+            let square = CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size).insetBy(dx: 0.5, dy: 0.5)
+            context.saveGState()
+            context.setStrokeColor(color.cgColor)
+            context.setLineWidth(1)
+            context.addPath(CGPath(roundedRect: square, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+            context.strokePath()
+            context.restoreGState()
         }
     }
 }

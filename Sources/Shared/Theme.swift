@@ -181,17 +181,19 @@ enum TextSize {
 
 /// The gap between lines, in points at the standard text size; it grows with the text.
 enum LineSpacing {
+    // The iPhone's slider
     static let key = "text.lineSpacing"
     static let range: ClosedRange<Double> = 0...14
-    #if os(macOS)
-    static let standard: Double = 3
-    #else
     static let standard: Double = 6
-    #endif
 
     static var current: Double {
+        #if os(macOS)
+        // 15 pt text is 18 pt tall; what's left of the row is shared by the gaps within and after a paragraph
+        return (Paper.size - 18) / 2
+        #else
         let stored = UserDefaults.standard.object(forKey: key) as? Double ?? standard
         return min(max(stored, range.lowerBound), range.upperBound)
+        #endif
     }
 }
 

@@ -14,7 +14,7 @@ struct ThemeSwatch: View {
         VStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Aa").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color(theme.heading))
-                entry("•", Color(theme.text), "Task")
+                entry("□", Color(theme.text), "Task")
                 entry("×", Color(theme.done), "Done", faded: true)
                 entry("○", Color(theme.event), "Event")
                 HStack(spacing: 4) {
@@ -90,22 +90,35 @@ struct HeadingLevelRow: View {
     }
 }
 
-/// The page background and the size of its grid.
+/// The page background and the height of its rows.
 struct PaperControls: View {
     @AppStorage(Paper.styleKey) private var style = PaperStyle.plain.rawValue
     @AppStorage(Paper.sizeKey) private var size = Paper.defaultSize
+
+    private var isPlain: Bool { style == PaperStyle.plain.rawValue }
+
+    /// Plain paper has no grid, but on the Mac the size still spaces its lines. The iPhone has a slider for that.
+    private var sizeTitle: String {
+        #if os(macOS)
+        return isPlain ? "Line height" : "Grid size"
+        #else
+        return "Grid size"
+        #endif
+    }
 
     var body: some View {
         Picker("Background", selection: $style) {
             ForEach(PaperStyle.allCases) { Text($0.title).tag($0.rawValue) }
         }
         .onChange(of: style) { announceChange() }
-        Picker("Grid size", selection: $size) {
+        Picker(sizeTitle, selection: $size) {
             Text("Small").tag(20.0)
             Text("Medium").tag(24.0)
             Text("Large").tag(28.0)
         }
-        .disabled(style == PaperStyle.plain.rawValue)
+        #if !os(macOS)
+        .disabled(isPlain)
+        #endif
         .onChange(of: size) { announceChange() }
         Text("With a grid, every line and column snaps to it, like writing in a dotted notebook.")
             .font(.caption)

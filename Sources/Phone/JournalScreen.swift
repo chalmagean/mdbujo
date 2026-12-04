@@ -12,7 +12,7 @@ struct JournalScreen: View {
     /// How far a finger has dragged the sidebar.
     @GestureState private var drag: CGFloat = 0
 
-    private let sidebarWidth: CGFloat = 320
+    private let sidebarWidth: CGFloat = 340
     private var theme: Theme { Theme.named(themeID) }
 
     /// How much of the sidebar shows.

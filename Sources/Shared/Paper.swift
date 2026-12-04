@@ -30,11 +30,16 @@ enum Paper {
         PaperStyle(rawValue: UserDefaults.standard.string(forKey: styleKey) ?? "") ?? .plain
     }
 
+    /// The chosen row height, for 15 pt text. On the Mac it sets the spacing of plain paper too.
+    static var size: Double {
+        let stored = UserDefaults.standard.double(forKey: sizeKey)
+        return stored > 0 ? stored : defaultSize
+    }
+
     /// The grid pitch text snaps to, or nil on plain paper. The sizes suit 15 pt text, and grow with it.
     static var grid: CGFloat? {
         guard style != .plain else { return nil }
-        let size = UserDefaults.standard.double(forKey: sizeKey)
-        return CGFloat(((size > 0 ? size : defaultSize) * TextSize.current / 15).rounded())
+        return CGFloat((size * TextSize.current / 15).rounded())
     }
 
     /// Rounds a width up to whole grid cells (unchanged without a grid).

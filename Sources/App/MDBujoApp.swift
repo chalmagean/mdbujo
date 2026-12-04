@@ -88,7 +88,7 @@ struct JournalCommands: Commands {
         }
 
         CommandMenu("Entry") {
-            entry("Task  •", #selector(BujoTextView.bujoMakeTask(_:)), "1")
+            entry("Task  □", #selector(BujoTextView.bujoMakeTask(_:)), "1")
             entry("Event  ○", #selector(BujoTextView.bujoMakeEvent(_:)), "2")
             entry("Note  –", #selector(BujoTextView.bujoMakeNote(_:)), "3")
             entry("Waiting  ~", #selector(BujoTextView.bujoMakeWaiting(_:)), "4")

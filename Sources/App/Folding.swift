@@ -6,9 +6,14 @@ import AppKit
 // A fold covers the parent's line break through the end of its last nested line, so the
 // parent's text stays visible and the line break after the last nested line still ends it.
 
-/// Leaves out the backgrounds of folded text, like inline code's: with no glyphs of its own to
+/// Draws tasks' squares, and leaves out the backgrounds of folded text, like inline code's: with no glyphs of its own to
 /// sit behind, AppKit would paint them over the last visible letter.
 final class FoldingLayoutManager: NSLayoutManager {
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        drawTaskSquares(forGlyphRange: glyphsToShow, at: origin, in: NSGraphicsContext.current?.cgContext)
+    }
+
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
                                           forCharacterRange charRange: NSRange, color: NSColor) {
         // A selection can start in a fold and go on past it: only skip what's folded throughout

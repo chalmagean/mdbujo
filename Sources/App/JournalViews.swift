@@ -443,7 +443,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 24) {
             VStack(spacing: 8) {
-                Text("• × > < ○ –")
+                Text("□ × > < ○ –")
                     .font(.system(size: 34, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text("MDBujo")
