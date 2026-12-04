@@ -3,11 +3,12 @@ import Foundation
 
 /// What to bring back at launch: the journals open in windows when the app quit, and where
 /// each journal's window was. Frames are kept per journal, so a journal reopened any time,
-/// not just at launch, comes back where it was.
+/// not just at launch, comes back where it was. So is whether its spelling is checked.
 final class JournalSession {
     private let defaults: UserDefaults
     private let openKey = "openJournals"
     private let framesKey = "journalWindowFrames"
+    private let uncheckedSpellingKey = "journalsWithoutSpellChecking"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -39,5 +40,16 @@ final class JournalSession {
             return nil
         }
         return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+    }
+
+    /// Whether to check spelling in a journal: yes, unless it was turned off there.
+    func checksSpelling(for path: String) -> Bool {
+        !(defaults.stringArray(forKey: uncheckedSpellingKey) ?? []).contains(path)
+    }
+
+    func setChecksSpelling(_ checks: Bool, for path: String) {
+        var unchecked = (defaults.stringArray(forKey: uncheckedSpellingKey) ?? []).filter { $0 != path }
+        if !checks { unchecked.append(path) }
+        defaults.set(unchecked, forKey: uncheckedSpellingKey)
     }
 }

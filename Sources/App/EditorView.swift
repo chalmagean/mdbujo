@@ -13,7 +13,7 @@ struct EditorView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
-        textView.isContinuousSpellCheckingEnabled = true
+        textView.setChecksSpelling(model.checksSpelling)
         textView.delegate = context.coordinator
         textView.textStorage?.delegate = context.coordinator
         textView.model = model
@@ -32,6 +32,10 @@ struct EditorView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.model = model
+        if let textView = context.coordinator.textView,
+           textView.isContinuousSpellCheckingEnabled != model.checksSpelling {
+            textView.setChecksSpelling(model.checksSpelling)
+        }
         if context.coordinator.loadedToken != model.loadToken {
             context.coordinator.load()
         }
@@ -185,6 +189,20 @@ final class BujoTextView: NSTextView {
 
     /// Hides folded lines; the layout manager only holds it weakly.
     let foldingDelegate = FoldingLayoutDelegate()
+
+    /// Turns spell checking on or off. Autocorrect goes with it, or it would still "fix" words in
+    /// a language it doesn't know; back on, it follows the macOS keyboard setting.
+    func setChecksSpelling(_ checks: Bool) {
+        isContinuousSpellCheckingEnabled = checks
+        isAutomaticSpellingCorrectionEnabled = checks && NSSpellChecker.isAutomaticSpellingCorrectionEnabled
+    }
+
+    /// "Check Spelling While Typing" in the right-click menu: same as the Edit menu's, so it's
+    /// remembered for the journal.
+    override func toggleContinuousSpellChecking(_ sender: Any?) {
+        guard let model else { return super.toggleContinuousSpellChecking(sender) }
+        model.checksSpelling.toggle()
+    }
 
     /// Builds a page in its scroll view, with the layout, paper and theme every page shares.
     static func makePage() -> (NSScrollView, BujoTextView) {

@@ -34,6 +34,9 @@ Acme Corp/
   collections/Ideas.md    collections: any topic page
 ```
 
+Spelling is checked as you type. For a journal in another language, turn it off with
+**Edit ▸ Check Spelling While Typing**; each journal remembers its own choice.
+
 ### iCloud
 
 Keep the journal's folder in iCloud Drive to share it between devices. Changes made to a page on two
