@@ -71,6 +71,11 @@ struct JournalCommands: Commands {
         }
 
         CommandGroup(after: .textEditing) {
+            // ⌘F finds in the open page (the editor's find bar); this searches the whole journal
+            Button("Search Journal") { model?.isSearchFocused = true }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(model == nil)
+            Divider()
             Toggle("Check Spelling While Typing", isOn: Binding(
                 get: { model?.checksSpelling ?? false },
                 set: { model?.checksSpelling = $0 }

@@ -42,6 +42,8 @@ final class JournalModel: ObservableObject {
     @Published private(set) var listing: Listing?
     @Published var searchText = "" { didSet { searchTextDidChange() } }
     @Published private(set) var searchResults: [SearchHit] = []
+    /// Whether the toolbar's journal search field has the keyboard (⌥⌘F puts it there).
+    @Published var isSearchFocused = false
     @Published var pendingSchedule: PendingSchedule?
     @Published var isCreatingCollection = false
     @Published var errorMessage: String?

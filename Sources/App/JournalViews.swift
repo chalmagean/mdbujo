@@ -32,6 +32,7 @@ struct JournalView: View {
     @StateObject private var model: JournalModel
     @Environment(\.controlActiveState) private var controlActiveState
     @AppStorage(Theme.storageKey) private var themeID = Theme.system.id
+    @FocusState private var isSearchFocused: Bool
     private let ticker = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     init(root: URL) {
@@ -63,6 +64,9 @@ struct JournalView: View {
             .toolbar { toolbar }
         }
         .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search journal")
+        .searchFocused($isSearchFocused)
+        .onChange(of: model.isSearchFocused) { _, focused in isSearchFocused = focused }
+        .onChange(of: isSearchFocused) { _, focused in model.isSearchFocused = focused }
         .tint(Color(theme.accent))
         // The window behind the toolbar and around the columns takes the page colour
         .containerBackground(theme.isSystem ? AnyShapeStyle(.windowBackground) : AnyShapeStyle(Color(theme.background)),

@@ -7,8 +7,8 @@ import UIKit
 extension NSAttributedString.Key {
     /// Marks text hidden by a fold.
     static let bujoFolded = NSAttributedString.Key("bujoFolded")
-    /// Marks a task's "•", drawn as a square in this colour.
-    static let bujoSquare = NSAttributedString.Key("bujoSquare")
+    /// Marks a bullet drawn as a shape in this colour: a task's "•" as a square, a waiting entry's "~" as an hourglass.
+    static let bujoDrawnSymbol = NSAttributedString.Key("bujoDrawnSymbol")
 }
 
 /// Live styling of BuJo Markdown: the text stays plain, attributes make it readable.
@@ -278,8 +278,9 @@ enum Styler {
             // The ○ glyph is large; a smaller one, raised to sit on the text's midline
             storage.addAttribute(.baselineOffset, value: 2, range: symbolRange)
         }
-        if bullet.bullet == .task {
-            storage.addAttributes([.foregroundColor: NSColor.clear, .bujoSquare: Theme.current.faintText], range: symbolRange)
+        if bullet.bullet == .task || bullet.bullet == .waiting {
+            let color = bullet.bullet == .task ? Theme.current.faintText : symbolColor(bullet)
+            storage.addAttributes([.foregroundColor: NSColor.clear, .bujoDrawnSymbol: color], range: symbolRange)
         }
         let spaceRange = NSRange(location: cursor + 1, length: 1)
         if NSMaxRange(spaceRange) <= lineEnd {
@@ -525,29 +526,63 @@ enum Styler {
 }
 
 extension NSLayoutManager {
-    /// Draws a square over each task's "•". The file keeps the dot.
-    func drawTaskSquares(forGlyphRange glyphs: NSRange, at origin: CGPoint, in context: CGContext?) {
+    /// Draws a square over each task's "•" and an hourglass over each waiting entry's "~". The file keeps the symbols.
+    func drawSymbols(forGlyphRange glyphs: NSRange, at origin: CGPoint, in context: CGContext?) {
         guard let textStorage, let context else { return }
         let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        textStorage.enumerateAttribute(.bujoSquare, in: characters) { value, range, _ in
+        textStorage.enumerateAttribute(.bujoDrawnSymbol, in: characters) { value, range, _ in
             guard let color = value as? NSColor,
                   textStorage.attribute(.bujoFolded, at: range.location, effectiveRange: nil) == nil,
                   let font = textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
+            let symbol = (textStorage.string as NSString).substring(with: NSRange(location: range.location, length: 1))
             let glyph = glyphIndexForCharacter(at: range.location)
             let row = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-            let dot = location(forGlyphAt: glyph)
+            let start = location(forGlyphAt: glyph)
 
-            // Centred where the dot was, halfway up the capital letters
-            let size = (font.pointSize * 0.7).rounded()
-            let x = origin.x + row.minX + dot.x + Styler.width("•", font) / 2
-            let y = origin.y + row.minY + dot.y - font.capHeight / 2
-            let square = CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size).insetBy(dx: 0.5, dy: 0.5)
+            // Centred where the symbol was, halfway up the capital letters
+            let center = CGPoint(x: origin.x + row.minX + start.x + Styler.width(symbol, font) / 2,
+                                 y: origin.y + row.minY + start.y - font.capHeight / 2)
             context.saveGState()
             context.setStrokeColor(color.cgColor)
-            context.setLineWidth(1)
-            context.addPath(CGPath(roundedRect: square, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
-            context.strokePath()
+            context.setFillColor(color.cgColor)
+            if symbol == String(Bullet.waiting.symbol) {
+                drawHourglass(at: center, pointSize: font.pointSize, in: context)
+            } else {
+                drawSquare(at: center, pointSize: font.pointSize, in: context)
+            }
             context.restoreGState()
         }
+    }
+
+    private func drawSquare(at center: CGPoint, pointSize: CGFloat, in context: CGContext) {
+        let size = (pointSize * 0.7).rounded()
+        let square = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size).insetBy(dx: 0.5, dy: 0.5)
+        context.setLineWidth(1)
+        context.addPath(CGPath(roundedRect: square, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+        context.strokePath()
+    }
+
+    /// Solid, capped and taller than wide, so it doesn't read as the "×" of a done task.
+    private func drawHourglass(at center: CGPoint, pointSize: CGFloat, in context: CGContext) {
+        let height = (pointSize * 0.85).rounded()
+        let width = (pointSize * 0.6).rounded()
+        let cap = pointSize * 0.1
+        let neck = pointSize * 0.06
+        let frame = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+
+        // One outline, so that a see-through colour doesn't darken where parts overlap
+        let bulbs = frame.insetBy(dx: width * 0.1, dy: cap)
+        context.addLines(between: [
+            CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
+            CGPoint(x: frame.maxX, y: bulbs.minY), CGPoint(x: bulbs.maxX, y: bulbs.minY),
+            CGPoint(x: center.x + neck, y: center.y),
+            CGPoint(x: bulbs.maxX, y: bulbs.maxY), CGPoint(x: frame.maxX, y: bulbs.maxY),
+            CGPoint(x: frame.maxX, y: frame.maxY), CGPoint(x: frame.minX, y: frame.maxY),
+            CGPoint(x: frame.minX, y: bulbs.maxY), CGPoint(x: bulbs.minX, y: bulbs.maxY),
+            CGPoint(x: center.x - neck, y: center.y),
+            CGPoint(x: bulbs.minX, y: bulbs.minY), CGPoint(x: frame.minX, y: bulbs.minY),
+        ])
+        context.closePath()
+        context.fillPath()
     }
 }

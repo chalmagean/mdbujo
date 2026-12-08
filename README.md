@@ -77,7 +77,7 @@ Scheduling tasks, folding, name suggestions and creating collections are only on
 | Priority    | `* • Important task`          | ⌥⌘1                    | `* . `       |
 | Inspiration | `! – Big idea`                | ⌥⌘2                    | `! - `       |
 
-A task's `•` is shown as a square on the page; the file keeps the `•`.
+A task's `•` is shown as a square on the page and a waiting entry's `~` as an hourglass; the file keeps the symbols.
 Markdown checkboxes work too: type or paste `[ ]` for a task, or `[x]` for a done one. Other Markdown
 lists you paste become notes.
 
@@ -109,7 +109,7 @@ the page, or search `@Mike` or `@John D.`, to see every line that mentions them,
 
 Mark a task `~` when it's in someone else's hands: `~ Contract back from @Mike`. Waiting entries
 don't count towards the red "to migrate" pills, but they do move to a new month like open tasks.
-⌘D or clicking the `~` marks one done. **Waiting** in the sidebar lists every open one, grouped by the
+⌘D or clicking the hourglass marks one done. **Waiting** in the sidebar lists every open one, grouped by the
 people it mentions.
 
 ## Look
