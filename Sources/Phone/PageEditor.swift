@@ -44,7 +44,7 @@ private final class PageLayoutManager: NSLayoutManager, NSLayoutManagerDelegate 
 
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
-        drawTaskSquares(forGlyphRange: glyphsToShow, at: origin, in: UIGraphicsGetCurrentContext())
+        drawSymbols(forGlyphRange: glyphsToShow, at: origin, in: UIGraphicsGetCurrentContext())
     }
 }
 
@@ -88,6 +88,8 @@ final class PageTextView: UITextView {
         textView.smartQuotesType = .no
         textView.smartDashesType = .no
         textView.smartInsertDeleteType = .no
+        // Find in the page: ⌘F on a hardware keyboard, or Find in the selection menu
+        textView.isFindInteractionEnabled = true
         return textView
     }
 

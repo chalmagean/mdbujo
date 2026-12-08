@@ -488,6 +488,35 @@ final class BujoTextView: NSTextView {
         insertText(Mentions.written(person.name) + (needsSpace ? " " : ""), replacementRange: partial.range)
     }
 
+    /// ⌘F and ⌃F open the find bar over the page. The toolbar's journal search would take ⌘F
+    /// otherwise, and ⌃F would only move the caret (an Emacs binding).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad, .function])
+        let isFind = event.charactersIgnoringModifiers?.lowercased() == "f"
+            && (modifiers == .command || modifiers == .control)
+        if isFind, window?.firstResponder === self {
+            showFindBar()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// Opens the find bar, with the selected text (if it's on one line) as what to find.
+    func showFindBar() {
+        let item = NSMenuItem()
+        let selection = selectedRange()
+        let selected = (string as NSString).substring(with: selection)
+        let action: NSTextFinder.Action = selection.length > 0 && !selected.contains("\n")
+            ? .setSearchString : .showFindInterface
+        item.tag = action.rawValue
+        performTextFinderAction(item)
+        if action == .setSearchString {
+            item.tag = NSTextFinder.Action.showFindInterface.rawValue
+            performTextFinderAction(item)
+        }
+    }
+
     /// While the list is open, ↑ ↓ move through it, Return and Tab pick, and Escape closes it.
     override func doCommand(by selector: Selector) {
         if let popup = mentionPopup, popup.isVisible {
