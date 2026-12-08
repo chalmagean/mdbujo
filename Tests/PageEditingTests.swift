@@ -19,6 +19,15 @@ private func newline(_ marked: String) -> String? { result(marked) { PageEditing
 private func space(_ marked: String) -> String? { result(marked) { PageEditing.space(in: $0, at: $1) } }
 private func backspace(_ marked: String) -> String? { result(marked) { PageEditing.backspace(in: $0, at: $1) } }
 
+/// Moves the section at the marked caret, or between two "|" marks, and marks where it ends up.
+private func moveSection(_ marked: String, _ direction: PageEditing.Direction) -> String? {
+    let first = (marked as NSString).range(of: "|").location
+    let last = (marked as NSString).range(of: "|", options: .backwards).location
+    let text = marked.replacingOccurrences(of: "|", with: "")
+    let selection = NSRange(location: first, length: max(0, last - first - 1))
+    return PageEditing.moveSection(direction, in: text, selection: selection).map { apply($0, to: text) }
+}
+
 let pageEditingTests: [TestCase] = [
     TestCase(name: "Return continues a list, and ends it on an empty bullet") {
         expectEqual(newline("• A|\nB"), "• A\n• |\nB")
@@ -80,5 +89,28 @@ let pageEditingTests: [TestCase] = [
         expectEqual(PageEditing.changedRange(from: "aa", to: "aaa"), NSRange(location: 2, length: 1))
         expectEqual(PageEditing.changedRange(from: "abc", to: "ac"), NSRange(location: 1, length: 0))
         expectEqual(PageEditing.changedRange(from: "", to: "new"), NSRange(location: 0, length: 3))
+    },
+    TestCase(name: "⌥↑ moves an item with its nested lines above the sibling before it") {
+        expectEqual(moveSection("• a\n  – x\n• b|\n  – y\n• c", .up), "• b|\n  – y\n• a\n  – x\n• c")
+        expectEqual(moveSection("• a\n• b\n  – y|\n  – z", .up), nil)
+        expectEqual(moveSection("• a\n  – x\n  – y|", .up), "• a\n  – y|\n  – x")
+    },
+    TestCase(name: "⌥↓ moves an item with its nested lines below the sibling after it") {
+        expectEqual(moveSection("• a|\n  – x\n• b\n  – y\n• c", .down), "• b\n  – y\n• a|\n  – x\n• c")
+        expectEqual(moveSection("• a\n  – x|\n• b", .down), nil)
+        expectEqual(moveSection("• a\n• b|", .down), nil)
+    },
+    TestCase(name: "moving a section keeps the blank lines between siblings where they are") {
+        expectEqual(moveSection("• a\n\n• b|\n  – y\n\n• c", .up), "• b|\n  – y\n\n• a\n\n• c")
+        expectEqual(moveSection("• a|\n  – x\n\n• b\n", .down), "• b\n\n• a|\n  – x\n")
+    },
+    TestCase(name: "moving a section keeps the caret or selection on the moved text") {
+        expectEqual(moveSection("• a\n• b|b", .up), "• b|b\n• a")
+        expectEqual(moveSection("• a\n• |b\n• c|\n• d", .up), "• |b\n• c|\n• a\n• d")
+        expectEqual(moveSection("• a\n• |b\n• c|\n• d", .down), "• a\n• d\n• |b\n• c|")
+    },
+    TestCase(name: "a blank line, or a selection reaching out of its level, doesn't move") {
+        expectEqual(moveSection("• a\n|\n• b", .up), nil)
+        expectEqual(moveSection("• a\n  – |x\n• b|", .down), nil)
     },
 ]

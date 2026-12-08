@@ -97,6 +97,60 @@ enum PageEditing {
         return Edit(lines, updated, selection: NSRange(location: caret, length: 0))
     }
 
+    enum Direction { case up, down }
+
+    /// ⌥↑ ⌥↓: swaps the selected item, with everything nested under it, with its sibling above or
+    /// below. Blank lines between the two stay where they are. nil where there's no sibling to pass.
+    static func moveSection(_ direction: Direction, in text: String, selection: NSRange) -> Edit? {
+        let lines = text.components(separatedBy: "\n")
+        let string = text as NSString
+        func lineIndex(at location: Int) -> Int {
+            string.substring(to: location).components(separatedBy: "\n").count - 1
+        }
+
+        // The selected lines and everything nested under them, all at or below the first line's level
+        let first = lineIndex(at: selection.location)
+        let last = selection.length > 0 ? lineIndex(at: NSMaxRange(selection) - 1) : first
+        guard !isBlank(lines[first]) else { return nil }
+        let level = indentWidth(of: lines[first])
+        let selected = first...last
+        guard selected.allSatisfy({ isBlank(lines[$0]) || indentWidth(of: lines[$0]) >= level }) else { return nil }
+        let end = selected.map { $0 + Outline.childCount(of: $0, in: lines) }.max()! + 1
+        let section = first..<end
+
+        // The sibling's lines, and the blank lines between it and the section
+        let sibling: Range<Int>
+        let gap: Range<Int>
+        switch direction {
+        case .up:
+            guard let start = lines[..<first].lastIndex(where: { !isBlank($0) && indentWidth(of: $0) <= level }),
+                  indentWidth(of: lines[start]) == level else { return nil }
+            sibling = start..<(start + 1 + Outline.childCount(of: start, in: lines))
+            gap = sibling.upperBound..<first
+        case .down:
+            guard let start = lines[end...].firstIndex(where: { !isBlank($0) }),
+                  indentWidth(of: lines[start]) == level else { return nil }
+            sibling = start..<(start + 1 + Outline.childCount(of: start, in: lines))
+            gap = end..<start
+        }
+
+        let (top, bottom) = direction == .up ? (sibling, section) : (section, sibling)
+        let reordered = Array(lines[bottom]) + Array(lines[gap]) + Array(lines[top])
+
+        // UTF-16 offset where each line starts
+        var starts = [0]
+        for line in lines { starts.append(starts.last! + line.utf16.count + 1) }
+
+        let range = NSRange(location: starts[top.lowerBound],
+                            length: starts[bottom.upperBound] - 1 - starts[top.lowerBound])
+        // The section's lines start this far from where they did
+        let shift = direction == .up
+            ? starts[sibling.lowerBound] - starts[first]
+            : starts[sibling.upperBound] - starts[end]
+        return Edit(range, reordered.joined(separator: "\n"),
+                    selection: NSRange(location: selection.location + shift, length: selection.length))
+    }
+
     /// The bullet of the line containing `location`, and where its symbol is.
     static func bullet(onLineAt location: Int, in text: String) -> (index: Int, bullet: Bullet)? {
         let string = text as NSString
