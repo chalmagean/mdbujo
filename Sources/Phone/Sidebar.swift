@@ -21,7 +21,7 @@ struct Sidebar: View {
                         logs
                     }
                     calendar
-                    section("Collections", journal.index.collections.map(Page.collection), icon: "doc.text")
+                    collections
                     people
                     section("Past Months", pastMonths.map(Page.monthly), icon: "calendar")
                 }
@@ -110,7 +110,24 @@ struct Sidebar: View {
             row("Monthly Log", icon: "calendar", tint: theme.priority, page: .monthly(journal.today.yearMonth),
                 count: journal.index.monthTasks)
             row("Future Log", icon: "calendar.badge.clock", tint: theme.migrated, page: .future)
-            row("Waiting", icon: "hourglass", tint: theme.tag, count: journal.index.waiting) { show(.waiting) }
+            row("Waiting", icon: "hourglass", tint: theme.tag, count: journal.index.waiting, softTint: .teal) {
+                show(.waiting)
+            }
+        }
+    }
+
+    /// Each collection, with a soft count of its open tasks as a gentle reminder.
+    @ViewBuilder
+    private var collections: some View {
+        if !journal.index.collections.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                heading("Collections")
+                ForEach(journal.index.collections, id: \.self) { name in
+                    let page = Page.collection(name)
+                    row(page.title, icon: "doc.text", tint: theme.secondaryText, isOpen: page == journal.page,
+                        count: journal.index.collectionTasks[name] ?? 0, softTint: .indigo) { open(page) }
+                }
+            }
         }
     }
 
@@ -166,8 +183,9 @@ struct Sidebar: View {
         row(title, icon: icon, tint: tint, isOpen: page == journal.page, count: count) { open(page) }
     }
 
+    /// `softTint` shows the count as a soft tinted pill, a reminder rather than an alarm.
     private func row(_ title: String, icon: String, tint: UIColor, isOpen: Bool = false, count: Int = 0,
-                     action: @escaping () -> Void) -> some View {
+                     softTint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
@@ -181,9 +199,12 @@ struct Sidebar: View {
                 Spacer(minLength: 8)
                 if count > 0 {
                     Text("\(count)")
-                        .font(.subheadline)
+                        .font(softTint == nil ? .subheadline : .footnote.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(softTint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+                        .padding(.horizontal, softTint == nil ? 0 : 8)
+                        .padding(.vertical, softTint == nil ? 0 : 2)
+                        .background(Capsule().fill((softTint ?? .clear).opacity(0.16)))
                         .accessibilityLabel(count == 1 ? "1 open task" : "\(count) open tasks")
                 }
             }

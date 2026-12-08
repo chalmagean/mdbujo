@@ -271,13 +271,16 @@ struct SidebarView: View {
                     count: model.monthTaskCount)
                     .help(taskCountHelp(model.monthTaskCount, on: "in this month's log"))
                 row("Future Log", systemImage: "calendar.badge.clock", page: .future)
-                row("Waiting", systemImage: "hourglass", item: .waiting, count: model.waitingCount)
+                row("Waiting", systemImage: "hourglass", item: .waiting, count: model.waitingCount,
+                    tint: .teal)
                     .help("Everything you're waiting on others for (~)")
             }
 
             Section {
                 ForEach(model.collections, id: \.self) { name in
-                    row(name, systemImage: "doc.text", page: .collection(name))
+                    row(name, systemImage: "doc.text", page: .collection(name),
+                        count: model.collectionTaskCounts[name] ?? 0, tint: .indigo)
+                        .help(taskCountHelp(model.collectionTaskCounts[name] ?? 0, on: "in \(name)"))
                         .contextMenu {
                             Button("Rename…") { renameText = name; renaming = name }
                             Button("Delete…", role: .destructive) { deleting = name }
@@ -331,11 +334,19 @@ struct SidebarView: View {
         row(title, systemImage: systemImage, item: .page(page), count: count)
     }
 
-    private func row(_ title: String, systemImage: String, item: SidebarItem, count: Int = 0) -> some View {
+    private func row(_ title: String, systemImage: String, page: Page, count: Int = 0, tint: Color) -> some View {
+        row(title, systemImage: systemImage, item: .page(page), count: count, tint: tint)
+    }
+
+    /// A row whose count shows as a soft tinted pill (a gentle reminder) when `tint` is given.
+    private func row(_ title: String, systemImage: String, item: SidebarItem, count: Int = 0,
+                     tint: Color? = nil) -> some View {
         HStack {
             Label(title, systemImage: systemImage)
             Spacer()
-            if count > 0 {
+            if count > 0, let tint {
+                SoftCountPill(count: count, tint: tint)
+            } else if count > 0 {
                 Text("\(count)")
                     .font(.caption)
                     .monospacedDigit()
@@ -437,6 +448,22 @@ struct OpenTasksPill: View {
             .padding(.vertical, 1)
             .background(Capsule().fill(Color(Theme.named(themeID).priority)))
             .help(count == 1 ? "1 task to migrate" : "\(count) tasks to migrate")
+    }
+}
+
+/// A quiet reminder count: a soft tint behind tinted digits, never the red of tasks to migrate.
+struct SoftCountPill: View {
+    let count: Int
+    let tint: Color
+
+    var body: some View {
+        Text("\(count)")
+            .font(.caption2.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(tint.opacity(0.16)))
     }
 }
 
