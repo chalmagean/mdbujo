@@ -119,6 +119,8 @@ struct JournalCommands: Commands {
             Divider()
             entry("Indent", #selector(BujoTextView.bujoIndent(_:)), "]")
             entry("Outdent", #selector(BujoTextView.bujoOutdent(_:)), "[")
+            entry("Move Up", #selector(BujoTextView.bujoMoveUp(_:)), .upArrow, .option)
+            entry("Move Down", #selector(BujoTextView.bujoMoveDown(_:)), .downArrow, .option)
         }
 
         CommandGroup(after: .help) {
