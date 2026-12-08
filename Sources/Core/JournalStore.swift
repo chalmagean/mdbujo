@@ -295,6 +295,16 @@ final class JournalStore {
         return counts
     }
 
+    /// Collections that still have open tasks, with how many.
+    func collectionTaskCounts() -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for name in collections() {
+            let count = Migration.openTaskCount(in: read(.collection(name)))
+            if count > 0 { counts[name] = count }
+        }
+        return counts
+    }
+
     func collections() -> [String] {
         markdownNames(in: collectionsFolder).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
@@ -334,6 +344,8 @@ final class JournalStore {
         var todayTasks = 0
         var monthTasks = 0
         var openTasks: [Day: Int] = [:]
+        /// Open tasks in each collection that has any.
+        var collectionTasks: [String: Int] = [:]
 
         fileprivate var today: Day?
         fileprivate var fingerprint: [String: Date] = [:]
@@ -350,7 +362,8 @@ final class JournalStore {
         var index = Index(days: dailyDays(), months: months(), collections: collections(), people: people(), waiting: waitingCount(),
                           todayTasks: Migration.openTaskCount(in: read(.daily(today))),
                           monthTasks: Migration.openTaskCount(in: read(.monthly(today.yearMonth)), underHeading: "## Tasks"),
-                          openTasks: openTaskCounts(before: today))
+                          openTasks: openTaskCounts(before: today),
+                          collectionTasks: collectionTaskCounts())
         index.today = today
         index.fingerprint = fingerprint
         index.isIncomplete = isAwaitingDownloads

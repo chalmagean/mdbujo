@@ -30,6 +30,19 @@ let storeTests: [TestCase] = [
 
         expectEqual(store.openTaskCounts(before: dec2), [dec1: 2])
     },
+    TestCase(name: "counts open tasks in each collection, leaving out those with none") {
+        let store = JournalStore(root: makeTempDir())
+        try store.write("# Books\n\n• Read Dune\n  • Buy it\n× Read Emma\n~ Loan from @Ana\n", to: .collection("Books"))
+        try store.write("# Ideas\n\n- just a note\n× done\n", to: .collection("Ideas"))
+        try store.write("# Code\n\n```\n• not a task\n```\n", to: .collection("Code"))
+
+        expectEqual(store.collectionTaskCounts(), ["Books": 2])
+    },
+    TestCase(name: "the index carries each collection's open tasks") {
+        let store = JournalStore(root: makeTempDir())
+        try store.write("# Books\n\n• Read Dune\n", to: .collection("Books"))
+        expectEqual(store.index(today: dec2, unlessSameAs: nil).collectionTasks, ["Books": 1])
+    },
     TestCase(name: "an existing page for today is left alone") {
         let store = JournalStore(root: makeTempDir())
         store.runMigrations(today: dec2)

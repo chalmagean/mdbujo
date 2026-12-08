@@ -30,6 +30,8 @@ final class JournalModel: ObservableObject {
     @Published private(set) var collections: [String] = []
     /// Past days with open tasks still to migrate, and how many.
     @Published private(set) var openTaskCounts: [Day: Int] = [:]
+    /// Collections with open tasks, and how many.
+    @Published private(set) var collectionTaskCounts: [String: Int] = [:]
     /// Open tasks on today's page.
     @Published private(set) var todayTaskCount = 0
     /// Open tasks in this month's log, under `## Tasks`.
@@ -275,6 +277,7 @@ final class JournalModel: ObservableObject {
         months = store.months()
         collections = store.collections()
         openTaskCounts = store.openTaskCounts(before: today)
+        collectionTaskCounts = store.collectionTaskCounts()
         todayTaskCount = Migration.openTaskCount(in: store.read(.daily(today)))
         monthTaskCount = Migration.openTaskCount(in: store.read(.monthly(today.yearMonth)), underHeading: "## Tasks")
         people = store.people()
@@ -316,6 +319,11 @@ final class JournalModel: ObservableObject {
             todayTaskCount = Migration.openTaskCount(in: text)
         } else if page == .monthly(today.yearMonth) {
             monthTaskCount = Migration.openTaskCount(in: text, underHeading: "## Tasks")
+        } else if case .collection(let name) = page {
+            let count = Migration.openTaskCount(in: text)
+            if collectionTaskCounts[name] != (count > 0 ? count : nil) {
+                collectionTaskCounts[name] = count > 0 ? count : nil
+            }
         }
         guard case .daily(let day) = page, day < today else { return }
         let count = Migration.openTaskCount(in: text)
