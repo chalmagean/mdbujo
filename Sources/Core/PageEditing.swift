@@ -99,22 +99,46 @@ enum PageEditing {
 
     enum Direction { case up, down }
 
+    /// A section swapped with its sibling: the lower lines come first, then the blank lines that
+    /// were between them, then the upper lines.
+    struct SectionMove {
+        var edit: Edit
+        /// UTF-16 offsets where the upper lines, the blank lines between and the lower lines start,
+        /// and where the lower lines end (past their line break)
+        let topStart, gapStart, bottomStart, end: Int
+
+        /// Where a position in the text before the move is afterwards.
+        func position(_ location: Int) -> Int {
+            let (top, gap, bottom) = (gapStart - topStart, bottomStart - gapStart, end - bottomStart)
+            switch location {
+            case topStart..<gapStart: return location + bottom + gap
+            case gapStart..<bottomStart: return location - top + bottom
+            case bottomStart..<end: return location - top - gap
+            default: return location
+            }
+        }
+    }
+
     /// ⌥↑ ⌥↓: swaps the selected item, with everything nested under it, with its sibling above or
-    /// below. Blank lines between the two stay where they are. nil where there's no sibling to pass.
-    static func moveSection(_ direction: Direction, in text: String, selection: NSRange) -> Edit? {
+    /// below. Blank lines between the two stay where they are. nil where there's no sibling to pass:
+    /// headings are never moved, nor passed.
+    static func moveSection(_ direction: Direction, in text: String, selection: NSRange) -> SectionMove? {
         let lines = text.components(separatedBy: "\n")
         let string = text as NSString
         func lineIndex(at location: Int) -> Int {
             string.substring(to: location).components(separatedBy: "\n").count - 1
         }
+        func isHeading(_ line: String) -> Bool { headingLevel(of: line) != nil }
 
-        // The selected lines and everything nested under them, all at or below the first line's level
+        // The selected lines and everything nested under them, all at or below the first line's
+        // level, and none of them a heading
         let first = lineIndex(at: selection.location)
         let last = selection.length > 0 ? lineIndex(at: NSMaxRange(selection) - 1) : first
         guard !isBlank(lines[first]) else { return nil }
         let level = indentWidth(of: lines[first])
         let selected = first...last
-        guard selected.allSatisfy({ isBlank(lines[$0]) || indentWidth(of: lines[$0]) >= level }) else { return nil }
+        guard selected.allSatisfy({ isBlank(lines[$0]) || (indentWidth(of: lines[$0]) >= level && !isHeading(lines[$0])) })
+        else { return nil }
         let end = selected.map { $0 + Outline.childCount(of: $0, in: lines) }.max()! + 1
         let section = first..<end
 
@@ -123,13 +147,13 @@ enum PageEditing {
         let gap: Range<Int>
         switch direction {
         case .up:
-            guard let start = lines[..<first].lastIndex(where: { !isBlank($0) && indentWidth(of: $0) <= level }),
-                  indentWidth(of: lines[start]) == level else { return nil }
+            guard let start = lines[..<first].lastIndex(where: { !isBlank($0) && (indentWidth(of: $0) <= level || isHeading($0)) }),
+                  !isHeading(lines[start]), indentWidth(of: lines[start]) == level else { return nil }
             sibling = start..<(start + 1 + Outline.childCount(of: start, in: lines))
             gap = sibling.upperBound..<first
         case .down:
             guard let start = lines[end...].firstIndex(where: { !isBlank($0) }),
-                  indentWidth(of: lines[start]) == level else { return nil }
+                  !isHeading(lines[start]), indentWidth(of: lines[start]) == level else { return nil }
             sibling = start..<(start + 1 + Outline.childCount(of: start, in: lines))
             gap = end..<start
         }
@@ -141,14 +165,17 @@ enum PageEditing {
         var starts = [0]
         for line in lines { starts.append(starts.last! + line.utf16.count + 1) }
 
+        // The last line break stays out of the edit: the page's last line may not have one
         let range = NSRange(location: starts[top.lowerBound],
                             length: starts[bottom.upperBound] - 1 - starts[top.lowerBound])
-        // The section's lines start this far from where they did
-        let shift = direction == .up
-            ? starts[sibling.lowerBound] - starts[first]
-            : starts[sibling.upperBound] - starts[end]
-        return Edit(range, reordered.joined(separator: "\n"),
-                    selection: NSRange(location: selection.location + shift, length: selection.length))
+        let text = reordered.joined(separator: "\n")
+        var move = SectionMove(edit: Edit(range, text), topStart: starts[top.lowerBound], gapStart: starts[gap.lowerBound],
+                               bottomStart: starts[bottom.lowerBound], end: starts[bottom.upperBound])
+
+        // The selection goes with the section's lines
+        move.edit = Edit(range, text, selection: NSRange(location: move.position(selection.location),
+                                                         length: selection.length))
+        return move
     }
 
     /// The bullet of the line containing `location`, and where its symbol is.

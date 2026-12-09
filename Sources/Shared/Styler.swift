@@ -80,7 +80,13 @@ enum Styler {
     }
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
-        [.font: bodyFont, .foregroundColor: Theme.current.text, .paragraphStyle: plainParagraph(level: 0)]
+        [.font: bodyFont, .foregroundColor: Theme.current.text, .paragraphStyle: plainParagraph]
+    }
+
+    /// Unindented plain text lines up with the text of unindented bullets.
+    private static var plainParagraph: NSParagraphStyle {
+        let x = bulletTextX(width: 0)
+        return paragraph(headIndent: x, firstLineHeadIndent: x, spacingBefore: entrySpacing)
     }
 
     /// A paragraph style. On a grid, lines are exactly `rows` grid rows tall with no extra spacing,
@@ -150,7 +156,7 @@ enum Styler {
 
         if isUnderCalendarDay(storage, lineRange: lineRange, line: line) {
             styleCalendarContinuation(storage, lineRange: lineRange, line: line)
-        } else if let level = headingLevel(line) {
+        } else if let level = headingLevel(of: line) {
             styleHeading(storage, lineRange: lineRange, line: line, level: level)
         } else if let bullet = BulletLine.parse(line) {
             styleBullet(storage, lineRange: lineRange, bullet: bullet)
@@ -164,34 +170,26 @@ enum Styler {
 
     // MARK: - Plain text
 
-    /// Plain text lines up with the text of bullets at the same level.
-    private static func plainParagraph(level: Int) -> NSParagraphStyle {
-        let x = bulletTextX(level: level)
-        return paragraph(headIndent: x, firstLineHeadIndent: x, spacingBefore: entrySpacing)
-    }
-
+    /// Plain text lines up with the text of bullets indented the same; its first line starts
+    /// before the indent, which its spaces draw.
     private static func stylePlain(_ storage: NSTextStorage, lineRange: NSRange, line: String) {
         let indent = line.prefix { $0 == " " || $0 == "\t" }
         guard !indent.isEmpty else { return }
-        zeroWidthIndent(storage, location: lineRange.location, length: indent.utf16.count)
-        storage.addAttribute(.paragraphStyle, value: plainParagraph(level: indentWidth(of: line) / 2), range: lineRange)
+        let indentX = spacedIndent(storage, location: lineRange.location, length: indent.utf16.count)
+        let x = bulletTextX(width: indentWidth(of: line))
+        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: x, firstLineHeadIndent: x - indentX,
+                                                              spacingBefore: entrySpacing),
+                             range: lineRange)
     }
 
     // MARK: - Headings
-
-    private static func headingLevel(_ line: String) -> Int? {
-        let content = line.drop { $0 == " " || $0 == "\t" }
-        let hashes = content.prefix { $0 == "#" }.count
-        guard (1...6).contains(hashes), content.dropFirst(hashes).first == " " else { return nil }
-        return hashes
-    }
 
     /// Headings start at the left edge, and move one nesting level right per indent.
     private static func styleHeading(_ storage: NSTextStorage, lineRange: NSRange, line: String, level: Int) {
         let font = HeadingSettings.font(level: level)
         let theme = Theme.current
         let indentLength = line.prefix { $0 == " " || $0 == "\t" }.utf16.count
-        let x = CGFloat(indentWidth(of: line) / 2) * BulletColumns.levelWidth
+        let x = indentX(width: indentWidth(of: line))
 
         // On a grid, a heading takes as many whole rows as it needs
         var rows = 1
@@ -201,10 +199,10 @@ enum Styler {
         storage.addAttributes([
             .font: font,
             .foregroundColor: theme.heading,
-            .paragraphStyle: paragraph(headIndent: x, firstLineHeadIndent: x,
+            .paragraphStyle: paragraph(headIndent: x, firstLineHeadIndent: 0,
                                        spacingBefore: level == 1 ? 4 : 12, rows: rows),
         ], range: lineRange)
-        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+        spacedIndent(storage, location: lineRange.location, length: indentLength)
         storage.addAttribute(.foregroundColor, value: theme.faintText,
                              range: NSRange(location: lineRange.location + indentLength, length: level))
     }
@@ -225,14 +223,21 @@ enum Styler {
         }
     }
 
-    /// Where the bullets of a nesting level start, past the signifier gutter.
-    static func bulletX(level: Int) -> CGFloat {
-        BulletColumns.signifierWidth + CGFloat(level) * BulletColumns.levelWidth
+    /// How wide an indent is drawn: half a level per space and a level per tab, so two spaces make
+    /// one level and every space shows.
+    static func indentX(width: Int) -> CGFloat {
+        CGFloat(width) * BulletColumns.levelWidth / 2
+    }
+
+    /// Where the bullets of a line indented `width` columns (see `indentWidth`) start, past the
+    /// signifier gutter.
+    static func bulletX(width: Int) -> CGFloat {
+        BulletColumns.signifierWidth + indentX(width: width)
     }
 
     /// Where the text after those bullets starts.
-    static func bulletTextX(level: Int) -> CGFloat {
-        bulletX(level: level) + BulletColumns.symbolWidth
+    static func bulletTextX(width: Int) -> CGFloat {
+        bulletX(width: width) + BulletColumns.symbolWidth
     }
 
     /// `bulletX` overrides where the bullet sits (used for entries under a calendar day).
@@ -244,12 +249,18 @@ enum Styler {
         var cursor = lineRange.location + indentLength
         let spaceWidth = width(" ", bodyFont)
 
-        // Where this line's bullet column starts: past the signifier gutter and its nesting level
-        let bulletX = overrideX ?? self.bulletX(level: bullet.level)
+        // Where this line's bullet column starts: past the signifier gutter and its indent
+        let bulletX = overrideX ?? self.bulletX(width: indentWidth(of: bullet.indent))
         let textX = bulletX + BulletColumns.symbolWidth
 
-        // Indent spaces take no room themselves; the paragraph indent places the line instead
-        zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+        // The indent spaces draw the indent; under a calendar day, the given column places the
+        // line, and they take no room
+        var indentX: CGFloat = 0
+        if overrideX == nil {
+            indentX = spacedIndent(storage, location: lineRange.location, length: indentLength)
+        } else {
+            zeroWidthIndent(storage, location: lineRange.location, length: indentLength)
+        }
 
         let symbolRange = NSRange(location: cursor + (bullet.signifier == nil ? 0 : 2), length: 1)
         let symbolFont = bullet.bullet == .event ? eventSymbolFont : boldFont
@@ -299,8 +310,8 @@ enum Styler {
                                    .foregroundColor: Theme.current.faintText], range: textRange)
         }
 
-        // Wrapped lines align with the text column
-        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: textX, firstLineHeadIndent: lineStart,
+        // Wrapped lines align with the text column; the first line starts before its indent
+        storage.addAttribute(.paragraphStyle, value: paragraph(headIndent: textX, firstLineHeadIndent: lineStart - indentX,
                                                               spacingBefore: entrySpacing),
                              range: lineRange)
     }
@@ -315,6 +326,22 @@ enum Styler {
         case .event: return theme.event
         case .note, .waiting: return theme.secondaryText
         }
+    }
+
+    /// Draws a line's leading whitespace at its indent's width (see `indentX`), so each space
+    /// shows and the caret can be seen moving through it. Returns that width.
+    @discardableResult
+    static func spacedIndent(_ storage: NSTextStorage, location: Int, length: Int) -> CGFloat {
+        let text = storage.string as NSString
+        var x: CGFloat = 0
+        for offset in 0..<length {
+            let range = NSRange(location: location + offset, length: 1)
+            let character = text.substring(with: range)
+            let advance = indentX(width: character == "\t" ? 2 : 1)
+            storage.addAttributes([.font: bodyFont, .kern: advance - width(character, bodyFont)], range: range)
+            x += advance
+        }
+        return x
     }
 
     /// Makes leading whitespace take no horizontal space (the paragraph indent positions the line).
@@ -474,7 +501,7 @@ enum Styler {
             }
         }
         // Headings may be semibold already, so bold has to be heavier there
-        let isHeading = headingLevel(line) != nil
+        let isHeading = headingLevel(of: line) != nil
         emphasise(.bold) { isHeading ? NSFont.systemFont(ofSize: $0.pointSize, weight: .heavy) : boldFont }
         emphasise(.italic, italic)
         each(strike) { _, range in

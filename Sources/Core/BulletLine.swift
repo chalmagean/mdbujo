@@ -108,3 +108,11 @@ struct BulletLine: Equatable {
 func indentWidth(of line: String) -> Int {
     line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) }
 }
+
+/// A Markdown heading's level (`### Step 4` is 3), indented or not; nil for any other line.
+func headingLevel(of line: String) -> Int? {
+    let content = line.drop { $0 == " " || $0 == "\t" }
+    let hashes = content.prefix { $0 == "#" }.count
+    guard (1...6).contains(hashes), content.dropFirst(hashes).first == " " else { return nil }
+    return hashes
+}

@@ -25,8 +25,18 @@ private func moveSection(_ marked: String, _ direction: PageEditing.Direction) -
     let last = (marked as NSString).range(of: "|", options: .backwards).location
     let text = marked.replacingOccurrences(of: "|", with: "")
     let selection = NSRange(location: first, length: max(0, last - first - 1))
-    return PageEditing.moveSection(direction, in: text, selection: selection).map { apply($0, to: text) }
+    return PageEditing.moveSection(direction, in: text, selection: selection).map { apply($0.edit, to: text) }
 }
+
+/// Where the first character of `marker` in `text` lands after moving the section at `caret`.
+private func movedPosition(of marker: String, _ direction: PageEditing.Direction, in text: String, caret: Int) -> String? {
+    guard let move = PageEditing.moveSection(direction, in: text, selection: NSRange(location: caret, length: 0))
+    else { return nil }
+    let moved = (text as NSString).replacingCharacters(in: move.edit.range, with: move.edit.text) as NSString
+    let location = move.position((text as NSString).range(of: marker).location)
+    return moved.substring(from: location)
+}
+
 
 let pageEditingTests: [TestCase] = [
     TestCase(name: "Return continues a list, and ends it on an empty bullet") {
@@ -108,6 +118,32 @@ let pageEditingTests: [TestCase] = [
         expectEqual(moveSection("• a\n• b|b", .up), "• b|b\n• a")
         expectEqual(moveSection("• a\n• |b\n• c|\n• d", .up), "• |b\n• c|\n• a\n• d")
         expectEqual(moveSection("• a\n• |b\n• c|\n• d", .down), "• a\n• d\n• |b\n• c|")
+    },
+    TestCase(name: "moving a section says where every position in the swapped lines ends up") {
+        // Section, gap and sibling all move by different amounts when there's a gap
+        let down = "• a\n  – x\n\n\n• b\n  – y\n• c"
+        expectEqual(movedPosition(of: "\n  – x", .down, in: down, caret: 0), "\n  – x\n• c")
+        expectEqual(movedPosition(of: "\n  – y", .down, in: down, caret: 0), "\n  – y\n\n\n• a\n  – x\n• c")
+        expectEqual(movedPosition(of: "\n\n• b", .down, in: down, caret: 0), "\n\n• a\n  – x\n• c")
+        expectEqual(movedPosition(of: "• c", .down, in: down, caret: 0), "• c")
+
+        let up = "• a\n  – x\n\n• b\n  – y"
+        let caret = (up as NSString).range(of: "• b").location
+        expectEqual(movedPosition(of: "\n  – x", .up, in: up, caret: caret), "\n  – x")
+        expectEqual(movedPosition(of: "\n  – y", .up, in: up, caret: caret), "\n  – y\n\n• a\n  – x")
+    },
+    TestCase(name: "an item never swaps places with a heading") {
+        expectEqual(moveSection("### A\n• a\n• b|\n\n### B\n• c", .down), nil)
+        expectEqual(moveSection("### A\n• a|\n• b\n\n### B\n• c", .up), nil)
+        expectEqual(moveSection("### A\n• a|\n\n### B\n• c", .down), nil)
+        expectEqual(moveSection("### A|\n• a\n\n### B\n• c", .down), nil)
+        expectEqual(moveSection("• |a\n### B|\n• c", .down), nil)
+    },
+    TestCase(name: "lines indented by a stray space move as the nested lines they're drawn as") {
+        // The item takes them along, and there's nothing but a heading below to pass
+        expectEqual(moveSection("### Step 4\n~ a|\n × b\n • c\n\n### Step 5\n× d", .down), nil)
+        expectEqual(moveSection("### Step 4\n~ a\n × b|\n • c\n\n### Step 5\n× d", .down),
+                    "### Step 4\n~ a\n • c\n × b|\n\n### Step 5\n× d")
     },
     TestCase(name: "a blank line, or a selection reaching out of its level, doesn't move") {
         expectEqual(moveSection("• a\n|\n• b", .up), nil)

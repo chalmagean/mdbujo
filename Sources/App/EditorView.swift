@@ -732,31 +732,17 @@ final class BujoTextView: NSTextView {
     private func moveSection(_ direction: PageEditing.Direction) {
         let selection = selectedRange()
         guard !hasMarkedText(),
-              let edit = PageEditing.moveSection(direction, in: string, selection: selection) else { return }
-
-        // Where a position in the swapped lines ends up: the section moves by `shift`,
-        // the lines it passes move the other way by its length and a line break
-        let shift = edit.selection.location - selection.location
-        let range = edit.range
-        func moved(_ location: Int) -> Int {
-            switch direction {
-            case .up:
-                let sectionStart = range.location - shift
-                return location >= sectionStart ? location + shift : location + NSMaxRange(range) - sectionStart + 1
-            case .down:
-                let sectionLength = NSMaxRange(range) - range.location - shift
-                return location < range.location + sectionLength ? location + shift : location - sectionLength - 1
-            }
-        }
+              let move = PageEditing.moveSection(direction, in: string, selection: selection) else { return }
+        let edit = move.edit
 
         // The edit unfolds what it touches: note the folds first, to fold them again where they land
         var folds: [NSRange] = []
-        textStorage?.enumerateAttribute(.bujoFolded, in: range) { value, fold, _ in
+        textStorage?.enumerateAttribute(.bujoFolded, in: edit.range) { value, fold, _ in
             if value != nil { folds.append(fold) }
         }
-        guard replace(range, with: edit.text) else { return }
+        guard replace(edit.range, with: edit.text) else { return }
         for fold in folds {
-            setFolded(true, range: NSRange(location: moved(fold.location), length: fold.length))
+            setFolded(true, range: NSRange(location: move.position(fold.location), length: fold.length))
         }
         setSelectedRange(edit.selection)
         scrollRangeToVisible(edit.selection)
