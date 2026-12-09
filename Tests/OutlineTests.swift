@@ -20,4 +20,11 @@ let outlineTests: [TestCase] = [
     TestCase(name: "childCount treats a tab as two columns") {
         expectEqual(Outline.childCount(of: 0, in: ["  • a", "\t\t– deeper", "\t– same level"]), 1)
     },
+    TestCase(name: "childCount nests whatever starts with more whitespace, as the file has it") {
+        expectEqual(Outline.childCount(of: 0, in: ["~ a", " × b", " • c", "• d"]), 2)
+        expectEqual(Outline.childCount(of: 1, in: ["• a", " – x", "  – one more space", " – same"]), 1)
+    },
+    TestCase(name: "childCount stops at a heading, however far it's indented") {
+        expectEqual(Outline.childCount(of: 0, in: ["• a", "  – x", "  ## Later", "  – y"]), 1)
+    },
 ]

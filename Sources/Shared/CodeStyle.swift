@@ -102,16 +102,16 @@ extension Styler {
     /// plain text indented like it.
     static func codeX(of block: CodeBlock, in text: NSString) -> CGFloat {
         let indent = String(codeIndent(of: block, in: text))
-        guard !indent.isEmpty else { return bulletTextX(level: 0) }
+        guard !indent.isEmpty else { return bulletTextX(width: 0) }
         let width = indentWidth(of: indent)
 
         // The closest line above that isn't indented deeper
         let above = text.substring(to: block.range.location).components(separatedBy: "\n")
         let neighbour = CodeBlocks.masked(above).last { !isBlank($0) && !$0.contains("```") && indentWidth(of: $0) <= width }
         if let neighbour, indentWidth(of: neighbour) < width, let bullet = BulletLine.parse(neighbour) {
-            return bulletTextX(level: bullet.level)
+            return bulletTextX(width: indentWidth(of: bullet.indent))
         }
-        return bulletTextX(level: width / 2)
+        return bulletTextX(width: width)
     }
 
     private static func codeParagraph(x: CGFloat, isFirst: Bool, isLast: Bool) -> NSParagraphStyle {
