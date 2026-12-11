@@ -17,6 +17,13 @@ enum Listing: Equatable {
     case search
 }
 
+/// Somewhere the detail pane can show, for Back and Forward.
+enum Place: Equatable {
+    case page(Page)
+    case waiting
+    case search(String)
+}
+
 /// State for one journal window.
 @MainActor
 final class JournalModel: ObservableObject {
@@ -42,6 +49,10 @@ final class JournalModel: ObservableObject {
     @Published private(set) var waiting: [WaitingGroup] = []
     /// What the detail pane lists in place of the editor, if anything.
     @Published private(set) var listing: Listing?
+    /// Where the window has been, for Back and Forward.
+    @Published private var history = NavigationHistory<Place>()
+    /// Set while going back or forward, so that move isn't recorded as a new visit.
+    private var isMovingThroughHistory = false
     @Published var searchText = "" { didSet { searchTextDidChange() } }
     @Published private(set) var searchResults: [SearchHit] = []
     /// Whether the toolbar's journal search field has the keyboard (⌥⌘F puts it there).
@@ -119,19 +130,79 @@ final class JournalModel: ObservableObject {
     // MARK: - Navigation
 
     func open(_ target: Page, revealing line: Int? = nil) {
+        let from = currentPlace
         flush()
         guard !isDirty else { return }   // it couldn't be saved: leaving the page would lose it
+        if from != .page(target) { remember(from) }
         // Going to a page leaves any listing; the search is done with too
-        if !searchText.isEmpty { searchText = "" }
+        withoutRecording { if !searchText.isEmpty { searchText = "" } }
         listing = nil
         load(target, revealing: line)
     }
 
     /// Lists the open waiting entries in place of the editor.
     func showWaiting() {
+        if listing != .waiting { remember(currentPlace) }
         flush()
-        if !searchText.isEmpty { searchText = "" }
+        withoutRecording { if !searchText.isEmpty { searchText = "" } }
         listing = .waiting
+    }
+
+    // MARK: - Back and forward
+
+    /// What the detail pane shows now.
+    var currentPlace: Place {
+        switch listing {
+        case .waiting: return .waiting
+        case .search: return .search(searchText)
+        case nil: return .page(page)
+        }
+    }
+
+    var canGoBack: Bool { history.canGoBack }
+    var canGoForward: Bool { history.canGoForward }
+
+    func goBack() {
+        var trial = history
+        guard let place = trial.back(from: currentPlace), show(place) else { return }
+        history = trial
+    }
+
+    func goForward() {
+        var trial = history
+        guard let place = trial.forward(from: currentPlace), show(place) else { return }
+        history = trial
+    }
+
+    /// Shows a place from the history without recording it; false if the page couldn't be left.
+    private func show(_ place: Place) -> Bool {
+        flush()
+        guard !isDirty else { return false }   // it couldn't be saved: leaving the page would lose it
+        isMovingThroughHistory = true
+        defer { isMovingThroughHistory = false }
+        switch place {
+        case .page(let target):
+            if !searchText.isEmpty { searchText = "" }
+            listing = nil
+            load(target)
+        case .waiting:
+            showWaiting()
+        case .search(let query):
+            searchText = query
+        }
+        return true
+    }
+
+    private func remember(_ place: Place) {
+        guard !isMovingThroughHistory else { return }
+        history.leave(place)
+    }
+
+    private func withoutRecording(_ change: () -> Void) {
+        let wasMoving = isMovingThroughHistory
+        isMovingThroughHistory = true
+        change()
+        isMovingThroughHistory = wasMoving
     }
 
     func goToday() { open(.daily(today)) }
@@ -360,6 +431,7 @@ final class JournalModel: ObservableObject {
         guard !isDirty else { return }
         do {
             try store.rename(collection: oldName, to: name)
+            history.update { $0 == .page(.collection(oldName)) ? .page(.collection(name)) : $0 }
             refreshLists()
             if page == .collection(oldName) { load(.collection(name)) }
         } catch {
@@ -374,6 +446,7 @@ final class JournalModel: ObservableObject {
         }
         do {
             try store.delete(.collection(name))
+            history.removeAll { $0 == .page(.collection(name)) }
             refreshLists()
             if page == .collection(name) { load(.daily(today)) }
         } catch {
@@ -432,7 +505,10 @@ final class JournalModel: ObservableObject {
 
     /// Lists the lines that mention a person, in place of the editor.
     func showMentions(of name: String) {
-        searchText = Mentions.written(name)
+        let query = Mentions.written(name)
+        guard currentPlace != .search(query) else { return }
+        remember(currentPlace)
+        withoutRecording { searchText = query }
     }
 
     /// The person being listed, when the search is just "@Name".
@@ -443,6 +519,8 @@ final class JournalModel: ObservableObject {
         flush()
         searchResults = store.search(searchText)
         if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+            // Starting a search leaves the page or list it was over; typing on refines the same search
+            if listing != .search { remember(listing == .waiting ? .waiting : .page(page)) }
             listing = .search
         } else if listing == .search {
             listing = nil
