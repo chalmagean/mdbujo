@@ -85,6 +85,13 @@ struct JournalCommands: Commands {
 
         CommandMenu("Go") {
             Group {
+                Button("Back") { model?.goBack() }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
+                    .disabled(model?.canGoBack != true)
+                Button("Forward") { model?.goForward() }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
+                    .disabled(model?.canGoForward != true)
+                Divider()
                 Button("Today") { model?.goToday() }
                     .keyboardShortcut("t")
                 Button("Previous Day") { model?.goToDay(offset: -1) }

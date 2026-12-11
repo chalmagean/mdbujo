@@ -104,12 +104,12 @@ struct JournalView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            Button { model.goToDay(offset: -1) } label: { Label("Previous Day", systemImage: "chevron.left") }
-                .help("Previous day (⌥⌘←)")
-            Button { model.goToday() } label: { Text("Today") }
-                .help("Today (⌘T)")
-            Button { model.goToDay(offset: 1) } label: { Label("Next Day", systemImage: "chevron.right") }
-                .help("Next day (⌥⌘→)")
+            Button { model.goBack() } label: { Label("Back", systemImage: "chevron.left") }
+                .help("Back (⌃⌘←)")
+                .disabled(!model.canGoBack)
+            Button { model.goForward() } label: { Label("Forward", systemImage: "chevron.right") }
+                .help("Forward (⌃⌘→)")
+                .disabled(!model.canGoForward)
         }
         // Without a title to fill the toolbar, the search field would sit right beside the buttons
         ToolbarSpacer(.flexible)
